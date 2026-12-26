@@ -1,0 +1,42 @@
+--[[
+  Iskra OS - czcionka do trybu graficznego (CraftOS-PC)
+
+  Glify 6x9 pochodza z czcionki terminala ComputerCraft
+  (c) 2011 Daniel Ratcliffe, ComputerCraft Public License (CCPL).
+  Uzywane wylacznie do rysowania tekstu, gdy ekran jest w trybie
+  pikselowym. Kazdy znak to 9 wierszy, kazdy wiersz to jeden znak
+  alfabetu base64 = 6 bitow (najstarszy bit = lewa kolumna).
+]]
+
+return "AAAAAAAAAci2iqicAAc+q+i2cAAAU+++cIAAAIc+cIAAAIcI++IcAAAIc++IcAAAAMeeMAAA" ..
+    "//zhhz//AAAAAAAAAAAAAAAAAAAAOGakkYAAciiicIcIAAAAAAAAAAAeSeQwwAAAfRfRzzAA" ..
+    "Ag4+4gAAAACO+OCAAAIc+II+cIASSSSSASAAeqqaKKKAAewsiaG8AAAAAAAeeAAIc+I+cI+A" ..
+    "Ic+IIIIAAIIII+cIAAAIM+MIAAAAIY+YIAAAAAAAgg+AAAAS/SAAAAAIIcc+AAAA+ccIIAAA" ..
+    "AAAAAAAAAIIIIIAIAAKKUAAAAAAUU+U+UUAAIegcC8IAAikEIQSiAAIUIaskaAAEEIAAAAAA" ..
+    "GIQQQIGAAYECCCEYAAAASMSAAAAAII+IIAAAAAAAAIIIAAAA+AAAAAAAAAAIIAACEEIQQgAA" ..
+    "cimqyicAAIYIIII+AAciCMQi+AAciCMCicAAGKSi+CCAA+g8CCicAAMQg8iicAA+iCEIIIAA" ..
+    "ciiciicAAciieCEYAAAIIAAIIAAAIIAAIIIACEIQIECAAAA+AA+AAAQIECEIQAAciCEIAIAA" ..
+    "ehttvgeAAci+iiiiAA8i8iii8AAcigggicAA8iiiii8AA+g4ggg+AA+g4ggggAAegmiiicAA" ..
+    "ii+iiiiAAcIIIIIcAACCCCCicAAik4kiiiAAgggggg+AAi2qiiiiAAiyqmiiiAAciiiiicAA" ..
+    "8i8ggggAAciiiikaAA8i8iiiiAAegcCCicAA+IIIIIIAAiiiiiicAAiiiiUUIAAiiiiq2iAA" ..
+    "iUIUiiiAAiUIIIIIAA+CEIQg+AAcQQQQQcAAgQQIEECAAcEEEEEcAAIUiAAAAAAAAAAAAA+A" ..
+    "IIEAAAAAAAAcCeieAAggsyii8AAAAcigicAACCamiieAAAAci+geAAGIeIIIIAAAAeiieC8A" ..
+    "ggsyiiiAAIAIIIIIAACACCCiicAQQSUYUSAAIIIIIIEAAAA0qqiiAAAA8iiiiAAAAciiicAA" ..
+    "AAsyi8ggAAAamieCCAAAsygggAAAAegcC8AAIIcIIIEAAAAiiiieAAAAiiiUIAAAAiiqqeAA" ..
+    "AAiUIUiAAAAiiieC8AAA+EIQ+AAGIIQIIGAAIIIIIIIAAYEECEEYAAZmAAAAAAASkJSkJSkJ" ..
+    "AAAAAAAAA444AAAAAAHHHAAAAAA///AAAAAAAAA444AAA444444AAAHHH444AAA///444AAA" ..
+    "AAAHHHAAA444HHHAAAHHHHHHAAA///HHHAAAAAA///AAA444///AAAHHH///AAA//////AAA" ..
+    "AAAAAA444444AAA444HHHAAA444///AAA444AAA444444444444444HHH444444///444444" ..
+    "AAAHHH444444HHH444HHHHHH444///HHH444AAA///444444///444HHH///444//////444" ..
+    "AAAAAAAAAIAIIIIIAAAIcigicIAMSQ8QQ+AAAiciiiciAiU+I+IIAAIIIAIIIAAewsiaG8AA" ..
+    "UAAAAAAAAAelppleAAYEckcAAAAAAKUoUKAAAAA+CCAAAAAA+AAAAAAettrheAA+AAAAAAAA" ..
+    "YkkYAAAAAAII+IIA+AgQwgwAAAAwQwQwAAAAQgAAAAAAAAAiiii9ggeqqaKKKAAAAAMMAAAA" ..
+    "AAAAAAEIAQwQQ4AAAAAciiicAAAAAoUKUoAAikEIWWiAAikEISUmAAyU0IWWiAAIAIQgicAA" ..
+    "wAci+iiAAGAci+iiAAcici+iiAAUoci+iiAAUAci+iiAAIAci+iiAAeoo8oouAAciggicEIA" ..
+    "wA+g8g+AAGA+g8g+AAci+g8g+AAUA+g8g+AAYAcIIIcAAMAcIIIcAAIUcIIIcAAUAcIIIcAA" ..
+    "8iiyii8AAKUiyqmiAAwciiiicAAGciiiicAAciciiicAAUociiicAAUciiiicAAAiUIUiAAA" ..
+    "cimqyicAAwAiiiicAAGAiiiicAAIUAiiicAAUAiiiicAAGAiUIIIAAcIMKMIcAA8isiiisgA" ..
+    "wAcCeieAAGAcCeieAAcicCeieAAUocCeieAAUAcCeieAAIAcCeieAAAAWp+oXAAAcigicEIA" ..
+    "wAci+geAAGAci+geAAcici+geAAUAci+geAAYAIIIIIAAMAIIIIIAAIUIIIIIAAUAIIIIIAA" ..
+    "IEeiiicAAUo8iiiiAAwAciiicAAGAciiicAAciciiicAAUociiicAAUAciiicAAAIA+AIAAA" ..
+    "AAcmqycAAwAiiiieAAGAiiiieAAIUAiiieAAUAiiiieAAGAiiieC8AYIMKMIcAAUAiiieC8A"

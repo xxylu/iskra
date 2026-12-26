@@ -1,0 +1,23 @@
+{
+  {
+    { "                       \132                    \132      ", "fffffffffffffffffffffff0ffffffffffffffffffff0ffffff", "fffffffffffffffffffffffffffffffffffffffffffffffffff" },
+    { "  \144   \132  \159  \132      \159 \130    \136          \129\136 \129\130\136 \137      ", "ff4fff0fffff0ffffffff0ffff0ffffffffff00f400f0ffffff", "fffffffff0fffffffff0fffffffffffffffffffffffffffffff" },
+    { "       \136  \136                       \129\159\132\159\129\149           ", "fffffff4ff4fffffffffffffffffffffff0f0ff0fffffffffff", "fffffffffffffffffffffffffffffffffff0f00ffffffffffff" },
+    { "\129                   \130     \130 \132 \136      \133 \148           ", "0fffffffffffffffffff4fffff0f0f0fffffff00fffffffffff", "fffffffffffffffffffffffffffffffffffff00ffffffffffff" },
+    { "   \152  \130  \159            \159              \149 \130\143\144\143        ", "fff0ff0fffffffffffffffffffffffffffffff0ff0fffffffff", "fffffffff0ffffffffffff0ffffffffffffff0000f0ffffffff" },
+    { "     \159  \129          \129       \159       \144  \139\143\159\143\129 \130      ", "ffffffff4ffffffffff0fffffffffffffff0ff00000f0ffffff", "fffff4fffffffffffffffffffff4fffffffffffffffffffffff" },
+    { "                \130                   \136  \144      \136    ", "ffffffffffffffff0fffffffffffffffffff4ff0ffffff4ffff", "fffffffffffffffffffffffffffffffffffffffffffffffffff" },
+    { "      \130      \144       \136           \144    \159         \129  ", "ffffff0ffffff0fffffff4fffffffffff0ffffffffffffff0ff", "ffffffffffffffffffffffffffffffffffffff4ffffffffffff" },
+    { "         \144   \129    \129   \130  \136    \136\144\159                \136 ", "fffffffff0fff0ffff0fff0ff0ffff00fffffffffffffffff4f", "ffffffffffffffffffffffffffffffff0ffffffffffffffffff" },
+    { " \144   \130    \136          \136       \159       \144     \130       ", "f0fff0ffff4ffffffffff0fffffffffffffff0fffff0fffffff", "fffffffffffffffffffffffffffff0fffffffffffffffffffff" },
+    { "\136 \144 \144 \144 \144 \144 \144 \144   \159  \149\144 \144\132\144 \144\130\144 \144 \144 \131\131\131\131\129\144\144\149\144 \144 \144 \144", "0fbfbfbfbfbfbfbf777777bfb0bfb4bfbfbffffff147bfbfbfb", "ffffffffffffffff77477fffffffffffffff7777777ffffffff" },
+    { " \132 \132 \132 \132 \132 \132 \132 \132   \159 \149 \132 \132 \132 \132 \132 \132 \132 \130\130  \144 \149     \132 ", "fbfbfbfbfbfbfbfb777777fbfbfbfbfbfbfb71477477fffffbf", "ffffffffffffffff77747fffffffffffffff7777777ffffffff" },
+    { "\153\145\153\145\153\145\153\145\153\145  \144  \145\159    \149\153\145\153\145\153\145\153\145\153\142\137\142\137\142\130  \130 \144 \149\145  \144 \142\137", "bbbbbbbbbb77477b777777bbbbbbbbbfbfbf47717177bff4ffb", "fffffffff777777f47777ffffffffff777777777777ffffff77" },
+    { "     \153\155\153\155\145\144\144 \144 \153 \159\159 \159\157 \130\149  \144\144\157\145\132  \132   \130\130 \144 \157\132   \144  ", "ffffffffff41717f777777fbf77447f1774777447177bfff477", "fffffbbbb777777b74471bff77777b7777777777777bfffff77" },
+    { "  \159\159 \134\134\134\134\145 \144\144  \134\159  \159 \151\130 \149\144  \144\151\145\132   \132\130\130\130    \151\145  \144\144\136 ", "fffffffffb74477f7777774ff47747b4777144177777bff4447", "ff44fbbbb777777b47747bff77777b7777777777777bfffff77" },
+    { "\159\159 \159 \130\130\130\130\145  \144 \144\145  \159  \149  \149\144\144\144\144\149\145\132 \132 \132 \130\130\130   \149\132 \144 \144  ", "fffffbbbbf77174f777777fff11147f1747474447777bf4f177", "44f1f7777777777b77477bff77777b7777777777777bfffff77" },
+    { "  \159\159  \130  \145\144 \144\144\144\132  \159\159\159\149\130\130\149 \144  \149\149 \132\132\132\132\130  \130 \144\144\149\149 \144    ", "fffff7477b47414f77777744f74777b7444417717417bf4ff77", "ff44f7777777777b77444bff77777b7777777777777bfffff77" },
+    { "     \130 \130 \149           \149 \130\149    \149\149\132\132\132\132 \130\130     \149\149    \136 ", "fffff4717b77777b777777f1f77777b4444744777777bffff47", "fffff7777777777b77777bff77777b7777777777777bfffff77" },
+  },
+  version = "1.0.0", title = "Noc w miescie", creator = "Iskra OS",
+}

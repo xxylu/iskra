@@ -1,0 +1,4 @@
+-- Iskra OS: tapeta rysowana (tryb graficzny, pelna rozdzielczosc ekranu)
+-- Plansza testowa: 16 kolorow, wzory co 1-2 piksele, gradienty i napis
+-- czcionka CC - do sprawdzania czytelnosci liter na roznych tlach.
+scene = plansza

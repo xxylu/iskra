@@ -1,0 +1,5 @@
+{
+  [ "iskra.clock" ] = "real",
+  [ "iskra.wallpaper" ] = 4096,
+  [ "iskra.theme" ] = "dark",
+}
