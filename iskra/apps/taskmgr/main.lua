@@ -6,6 +6,10 @@
 
   Procesy: tabela procesow jadra (kliknij naglowek kolumny, zeby sortowac),
   prawy przycisk - menu (zakoncz, wymus zakonczenie, wstrzymaj, pokaz okno).
+  "% CPU" - ile czasu procesora proces zajmowal przez ostatnie ~3 s,
+  "Opoznienie" - sredni czas obslugi jednego zdarzenia (tyle czekaja w tym
+  czasie inne procesy, bo planista jadra jest kooperacyjny). Laczny czas
+  CPU i najdluzsze zdarzenie - na pasku stanu po zaznaczeniu procesu.
   Procesy innych uzytkownikow wymagaja hasla roota.
   Dziennik: log jadra (ostrzezenia i bledy w kolorze), przewija sie sam,
   dopoki jestes na jego koncu.
@@ -35,11 +39,29 @@ local STATUS = {
     running = "Działa", waiting = "Czeka", suspended = "Wstrzymany", dead = "Zakończony",
 }
 
+-- Laczny czas CPU: "850 ms", "12.4 s", "3:05:10".
 local function fmtCpu(ms)
     ms = ms or 0
-    if ms < 1000 then return floor(ms) .. " ms" end
+    if ms < 1000 then return floor(ms + 0.5) .. " ms" end
     if ms < 100000 then return ("%.1f s"):format(ms / 1000) end
-    return floor(ms / 1000) .. " s"
+    if ms < 3600000 then return floor(ms / 1000) .. " s" end
+    return ui.formatTime(ms / 1000)
+end
+
+-- Obciazenie w procentach: "0.0", "3.4", "27".
+local function fmtLoad(pct)
+    pct = pct or 0
+    if pct < 10 then return ("%.1f"):format(pct) end
+    return tostring(floor(pct + 0.5))
+end
+
+-- Czas obslugi zdarzenia: "0.12 ms", "3.4 ms", "18 ms"; "-" - brak zdarzen.
+local function fmtLat(ms)
+    if not ms then return "-" end
+    if ms < 0.01 then return "<0.01 ms" end
+    if ms < 1 then return ("%.2f ms"):format(ms) end
+    if ms < 10 then return ("%.1f ms"):format(ms) end
+    return floor(ms + 0.5) .. " ms"
 end
 
 local function fmtClock(sec)
@@ -173,16 +195,17 @@ local function columns(W)
     local cols = {
         { id = "name", label = "Nazwa" },
         { id = "pid", label = "PID", w = 28, right = true, prio = 1 },
-        { id = "user", label = "Użytkownik", w = 56, prio = 4 },
+        { id = "user", label = "Użytkownik", w = 56, prio = 5 },
         { id = "status", label = "Stan", w = 60, prio = 2 },
-        { id = "cpu", label = "CPU", w = 44, right = true, prio = 3 },
-        { id = "events", label = "Zdarzenia", w = 48, right = true, prio = 5 },
+        { id = "load", label = "% CPU", w = 34, right = true, prio = 3 },
+        { id = "lat", label = "Opóźnienie", w = 61, right = true, prio = 4 },
+        { id = "events", label = "Zdarzenia", w = 48, right = true, prio = 6 },
     }
-    -- kolumny wg waznosci, dopoki na nazwe zostaje co najmniej 80 px
+    -- kolumny wg waznosci, dopoki na nazwe zostaje co najmniej 70 px
     local fixed, on = 0, {}
-    for prio = 1, 5 do
+    for prio = 1, 6 do
         for _, c in ipairs(cols) do
-            if c.prio == prio and W - 16 - fixed - (c.w + 8) >= 80 then
+            if c.prio == prio and W - 16 - fixed - (c.w + 8) >= 70 then
                 on[c.id] = true
                 fixed = fixed + c.w + 8
             end
@@ -205,7 +228,8 @@ local function cell(p, id)
     if id == "pid" then return tostring(p.pid) end
     if id == "user" then return tostring(p.user or "?") end
     if id == "status" then return STATUS[p.status] or tostring(p.statusLabel or p.status) end
-    if id == "cpu" then return fmtCpu(p.cpu) end
+    if id == "load" then return fmtLoad(p.load) end
+    if id == "lat" then return fmtLat(p.lat) end
     if id == "events" then return tostring(p.events or 0) end
     return tostring(p.name)
 end
@@ -300,10 +324,13 @@ local function drawProcs()
     local st = kernel.stats()
     local text
     if p then
-        text = ("%s - PID %d, rodzic %d, %s, %s, start %s"):format(p.name, p.pid, p.parent or 0,
-            tostring(p.user), kindOf(p), fmtClock(p.started))
+        text = ("%s - PID %d, %s, %s, CPU łącznie %s, najdłużej %s, rodzic %d, start %s"):format(
+            p.name, p.pid, tostring(p.user), kindOf(p), fmtCpu(p.cpu), fmtLat(p.peak),
+            p.parent or 0, fmtClock(p.started))
     else
-        text = ("Procesy: %d   Zdarzenia: %d"):format(st.processes, st.events)
+        local total = 0
+        for _, q in ipairs(procs) do total = total + (q.load or 0) end
+        text = ("Procesy: %d   Obciążenie: %s%%   Zdarzenia: %d"):format(st.processes, fmtLoad(total), st.events)
     end
     drawStatus(text)
 end
@@ -388,7 +415,7 @@ A:run(function(ev)
                 act("pause")
             elseif id:sub(1, 5) == "sort:" then
                 local k = id:sub(6)
-                if sortKey == k then sortDesc = not sortDesc else sortKey, sortDesc = k, k == "cpu" or k == "events" end
+                if sortKey == k then sortDesc = not sortDesc else sortKey, sortDesc = k, k == "load" or k == "lat" or k == "events" end
                 sortProcs()
             elseif id == "row" then
                 selPid = z.data.pid

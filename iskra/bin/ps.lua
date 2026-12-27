@@ -5,11 +5,12 @@ if not (iskra and iskra.kernel) then
 end
 
 local list = iskra.kernel.list()
-local rows = { { "PID", "UZYTK", "NAZWA", "STAN", "CPU", "RODZ" } }
+-- %CPU - obciazenie z ostatnich ~3 s, CZAS - laczny czas CPU
+local rows = { { "PID", "UZYTK", "NAZWA", "STAN", "%CPU", "CZAS", "RODZ" } }
 for _, p in ipairs(list) do
     rows[#rows + 1] = {
         tostring(p.pid), tostring(p.user), p.name, p.statusLabel,
-        math.floor(p.cpu) .. "ms", tostring(p.parent),
+        ("%.1f"):format(p.load or 0), math.floor(p.cpu + 0.5) .. "ms", tostring(p.parent),
     }
 end
 

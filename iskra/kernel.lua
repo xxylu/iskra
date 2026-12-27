@@ -78,6 +78,16 @@ local stats = { events = 0, switches = 0, spawned = 0 }
 -- ---------------------------------------------------------------------
 local function now() return os.epoch("utc") end
 
+-- Zegar do mierzenia czasu procesow (ms, ulamkowy): w CraftOS-PC
+-- os.epoch("nano") (dokladnosc do mikrosekund), w CC zwykle milisekundy.
+local cpuClock = now
+if pcall(os.epoch, "nano") then
+    cpuClock = function() return os.epoch("nano") / 1e6 end
+end
+local nestedCpu = 0     -- czas procesow wznowionych w trakcie innego wznowienia
+local LOAD_STEP, LOAD_SAMPLES = 1000, 4   -- probki obciazenia: co 1 s, okno ~3 s
+local loadAt = nil
+
 local function log(level, msg, ...)
     if select("#", ...) > 0 then msg = string.format(msg, ...) end
     logBuf[#logBuf + 1] = {
@@ -250,9 +260,17 @@ local function resumeProc(p, ev)
     local prev = current
     current = p
     p.status = "running"
-    local t0 = now()
+    -- czas wlasny procesu: bez procesow uruchomionych w srodku
+    -- (kernel.spawn{immediate}), ktore licza sie osobno
+    local outer = nestedCpu
+    nestedCpu = 0
+    local t0 = cpuClock()
     local ok, res = coroutine.resume(p.co, table.unpack(ev, 1, ev.n))
-    p.cpu = p.cpu + (now() - t0)
+    local spent = math.max(0, cpuClock() - t0)
+    local own = math.max(0, spent - nestedCpu)
+    nestedCpu = outer + spent
+    p.cpu = p.cpu + own
+    if own > p.peak then p.peak = own end
     p.events = p.events + 1
     stats.switches = stats.switches + 1
     current = prev
@@ -340,8 +358,34 @@ local function route(ev)
     broadcast(ev)
 end
 
+--[[ Obciazenie procesow: co sekunde probka (czas CPU, liczba zdarzen)
+     kazdego procesu. Z ostatnich ~3 s: load - procent czasu, ktory proces
+     zajmowal procesor, lat - opoznienie, czyli sredni czas obslugi jednego
+     zdarzenia (ms). Planista jest kooperacyjny, wiec tyle czekaja w tym
+     czasie wszystkie inne procesy. ]]
+local function sampleLoad()
+    local t = now()
+    if loadAt and t - loadAt < LOAD_STEP then return end
+    loadAt = t
+    for i = 1, #pidList do
+        local p = procs[pidList[i]]
+        if p then
+            local h = p.samples
+            h[#h + 1] = { t = t, cpu = p.cpu, events = p.events }
+            if #h > LOAD_SAMPLES then table.remove(h, 1) end
+            local o = h[1]
+            if #h >= 2 and t > o.t then
+                local dc, de = p.cpu - o.cpu, p.events - o.events
+                p.load = dc / (t - o.t) * 100
+                p.lat = de > 0 and dc / de or nil
+            end
+        end
+    end
+end
+
 local function mainLoop()
     while running do
+        sampleLoad()
         -- Najpierw obsluz wszystko, co czeka w kolejkach, potem popros
         -- serwer wyswietlania o przerysowanie (najwyzej kilka razy).
         for _ = 1, 4 do
@@ -670,7 +714,7 @@ function kernel.spawn(opts)
         service = opts.service and true or false,
         critical = opts.critical and true or false,
         started = os.clock() - bootClock,
-        cpu = 0, events = 0, dropped = 0,
+        cpu = 0, peak = 0, events = 0, dropped = 0, samples = {},
     }
     p.native = p.native or p.term
     procs[pid] = p
@@ -737,7 +781,15 @@ local STATUS_LABEL = {
 }
 
 local function info(p)
+    local load, lat = p.load, p.lat
+    if load == nil then
+        -- brak probek (proces dopiero ruszyl) - srednia od startu
+        local age = (os.clock() - bootClock - p.started) * 1000
+        load = age > 0 and math.min(100, p.cpu / age * 100) or 0
+        lat = p.events > 0 and p.cpu / p.events or nil
+    end
     return {
+        load = load, lat = lat, peak = p.peak,
         pid = p.pid, name = p.name, parent = p.parent,
         status = p.status, statusLabel = STATUS_LABEL[p.status] or p.status,
         filter = p.filter, cpu = p.cpu, events = p.events, queued = #p.queue,

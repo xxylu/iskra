@@ -12,9 +12,19 @@ local procs, logLines = {}, {}
 local follow = true
 local W, H = term.getSize()
 
-local function fmtCpu(ms)
-    if ms < 1000 then return math.floor(ms) .. "ms" end
-    if ms < 100000 then return ("%.1fs"):format(ms / 1000) end
+-- %CPU z ostatnich ~3 s i opoznienie (sredni czas obslugi zdarzenia)
+local function fmtLoad(pct)
+    pct = pct or 0
+    if pct < 10 then return ("%.1f"):format(pct) end
+    return tostring(math.floor(pct + 0.5))
+end
+
+local function fmtLat(ms)
+    if not ms then return "-" end
+    if ms < 0.01 then return "<.01ms" end
+    if ms < 1 then return ("%.2fms"):format(ms) end
+    if ms < 10 then return ("%.1fms"):format(ms) end
+    if ms < 10000 then return math.floor(ms + 0.5) .. "ms" end
     return math.floor(ms / 1000) .. "s"
 end
 
@@ -26,8 +36,8 @@ end
 
 -- Kolumny dopasowane do szerokosci okna (na wasskim ekranie mniej kolumn).
 local function columns(w)
-    local cols = { user = w >= 30, cpu = w >= 38, events = w >= 44 }
-    local fixed = 4 + 1 + 1 + 8 + (cols.user and 7 or 0) + (cols.cpu and 7 or 0) + (cols.events and 6 or 0)
+    local cols = { user = w >= 30, cpu = w >= 38, events = w >= 45 }   -- events: kolumna opoznienia
+    local fixed = 4 + 1 + 1 + 8 + (cols.user and 7 or 0) + (cols.cpu and 7 or 0) + (cols.events and 7 or 0)
     cols.name = math.max(4, w - fixed)
     return cols
 end
@@ -49,12 +59,12 @@ local procList = ui.list {
         text = text .. ui.pad(p.statusLabel, 8)
         fg = fg .. string.rep(selected and fgc or (status[p.status] or fgc), 8)
         if c.cpu then
-            text = text .. " " .. ui.pad(fmtCpu(p.cpu), 6, "right")
+            text = text .. " " .. ui.pad(fmtLoad(p.load), 6, "right")
             fg = fg .. string.rep(muted, 7)
         end
         if c.events then
-            text = text .. " " .. ui.pad(tostring(p.events), 5, "right")
-            fg = fg .. string.rep(muted, 6)
+            text = text .. " " .. ui.pad(fmtLat(p.lat), 6, "right")
+            fg = fg .. string.rep(muted, 7)
         end
         return text, fg, string.rep(ui.th(selected and "select" or "bg"), #text)
     end,
@@ -153,8 +163,8 @@ local function draw()
         local c = columns(W)
         local header = " PID " .. ui.pad("Nazwa", c.name) .. " " .. (c.user and ui.pad("Uzytk.", 7) or "")
             .. ui.pad("Stan", 8)
-            .. (c.cpu and (" " .. ui.pad("CPU", 6, "right")) or "")
-            .. (c.events and (" " .. ui.pad("Zdarz", 5, "right")) or "")
+            .. (c.cpu and (" " .. ui.pad("%CPU", 6, "right")) or "")
+            .. (c.events and (" " .. ui.pad("Opozn", 6, "right")) or "")
         ui.write(1, 2, ui.pad(header, W), th.statusText, th.status)
         procList.x, procList.y, procList.w, procList.h = 1, 3, W, math.max(1, H - 4)
         procList:clamp()
