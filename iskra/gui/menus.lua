@@ -41,6 +41,7 @@ local SPEC = {
         icon = 0x55555B, foot = 0xEDEDF1, footLine = 0xDADADF, footHover = 0xDCDCE2,
         field = 0xFFFFFF, fieldLine = 0xCDCDD3, accent = 0x0A7AFF, avatarText = 0xFFFFFF,
         scroll = 0xC4C4CA,
+        lvOk = 0x34C759, lvError = 0xFF3B30, lvWarn = 0xFF9F0A, lvInfo = 0x0A7AFF,
     },
     dark = {
         panel = 0x2C2C2F, border = 0x4C4C51, text = 0xF2F2F7, sub = 0x9D9DA3, disabled = 0x636368,
@@ -48,6 +49,7 @@ local SPEC = {
         icon = 0xC2C2C8, foot = 0x252528, footLine = 0x39393D, footHover = 0x37373B,
         field = 0x1E1E20, fieldLine = 0x4A4A4E, accent = 0x0A84FF, avatarText = 0xFFFFFF,
         scroll = 0x5C5C60,
+        lvOk = 0x30D158, lvError = 0xFF453A, lvWarn = 0xFF9F0A, lvInfo = 0x0A84FF,
     },
 }
 -- kolory awatarow (jak na ekranie logowania)
@@ -65,8 +67,13 @@ local function colors()
     return C
 end
 
--- Paleta pulpitu zaczela sie od nowa (zmiana motywu) - kolory tez.
-function M.reset() C = nil end
+-- Paleta pulpitu zaczela sie od nowa (zmiana motywu) - kolory tez
+-- (RESETS - numer palety: gotowe karty powiadomien rysuje sie od nowa).
+local RESETS = 0
+function M.reset()
+    C = nil
+    RESETS = RESETS + 1
+end
 
 function M.setup(c)
     ctx, pui, F, pal = c, c.pui, c.font, c.pal
@@ -522,6 +529,70 @@ function M.composite(m, out, y, FH, scrW, lut, blend)
                 end
             end
             out[r] = line:sub(1, x0) .. char(unpack(px)) .. line:sub(x1 + 2)
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------
+-- Powiadomienia
+-- ---------------------------------------------------------------------
+-- poziom -> symbol na kolku i jego kolor
+local LEVEL = {
+    ok = { "check", "lvOk" }, error = { "close", "lvError" },
+    warn = { "bang", "lvWarn" }, info = { "letterI", "lvInfo" },
+}
+local TOAST_GAP, TOAST_MARGIN = 6, 8
+
+-- Karta jednego powiadomienia (uklad i powierzchnia). Polozenie - osobno.
+local function toastPanel(t, maxW, shadow)
+    local col = colors()
+    local textW = maxW - 46               -- 34 px na kolko z lewej, 12 px z prawej
+    local lines = F:wrap(t.text, textW)
+    if #lines > 3 then lines = { lines[1], lines[2], F:fit(lines[3] .. " ...", textW) } end
+    local tw = 0
+    for _, l in ipairs(lines) do tw = max(tw, F:width(l)) end
+    local w = clamp(tw + 46, 120, maxW)
+    local h = 16 + #lines * 10
+    local P = { zones = {}, w = w, h = h, sw = w + ML + MR, sh = h + MT + MB }
+    P.surf = pui.surface(P.sw, P.sh, 255)
+    shape(P, shadow)
+    local S = P.surf
+    S:fill(ML, MT, w, h, col.border)
+    S:rrect(ML + 1, MT + 1, w - 2, h - 2, R - 1, col.panel, pal, col.border)
+    local lv = LEVEL[t.level] or LEVEL.info
+    local d = 16
+    local dy = MT + floor((h - d) / 2)
+    S:disc(ML + 10, dy, d, col[lv[2]], pal, col.panel)
+    symbol(S, lv[1], ML + 10, dy, d, d, col.avatarText)
+    local ty = MT + floor((h - #lines * 10) / 2) + 2
+    for i, l in ipairs(lines) do S:text(F, ML + 34, ty + (i - 1) * 10, l, col.text) end
+    return P
+end
+
+--[[ Uklada powiadomienia (lista z wm: { text, level }) w prawym dolnym
+     rogu nad paskiem zadan, najnowsze na dole. Kazde dostaje t.P (karta
+     jak menu - dla M.composite i M.rows) albo nil, gdy nie ma miejsca.
+     scr: w (szerokosc ekranu), top (gora paska zadan), shadow. Karta jest
+     rysowana raz (dopoki nie zmieni sie motyw, paleta albo cien). ]]
+function M.toasts(list, scr)
+    colors()
+    local maxW = min(180, scr.w - 2 * TOAST_MARGIN)
+    local key = concat({ CK, maxW, tostring(scr.shadow), RESETS }, "|")
+    local bottom = scr.top - TOAST_GAP
+    for i = #list, 1, -1 do
+        local t = list[i]
+        if not t.P or t.P.key ~= key then
+            t.P = toastPanel(t, maxW, scr.shadow)
+            t.P.key = key
+        end
+        local P = t.P
+        P.x, P.y = scr.w - TOAST_MARGIN - P.w, bottom - P.h
+        if P.y < 2 then
+            t.P = nil
+        else
+            P.sx, P.sy = P.x - ML, P.y - MT
+            P.sig = P.x .. "," .. P.y
+            bottom = P.y - TOAST_GAP
         end
     end
 end

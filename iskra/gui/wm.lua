@@ -283,7 +283,7 @@ local function scanApps(S)
     for _, err in ipairs(errors or {}) do
         if not S.scanErrors[err] then
             S.scanErrors[err] = true
-            wm.notify("Blad aplikacji: " .. err, "error", S)
+            wm.notify("Błąd aplikacji: " .. err, "error", S)
         end
     end
     if S == session then apps, appById = S.apps, S.appById end
@@ -392,7 +392,7 @@ local function layoutIcons(S)
     S.icons = out
     local hidden = #items - #out
     if hidden > 0 and hidden ~= S.hiddenIcons then
-        wm.notify("Na pulpicie brak miejsca na " .. hidden .. " ikon(y) - ukryj czesc w Ustawieniach > Pulpit", "warn", S)
+        wm.notify("Na pulpicie brak miejsca na " .. hidden .. " ikon(y) - ukryj część w Ustawieniach > Pulpit", "warn", S)
     end
     S.hiddenIcons = hidden
     S.desktopSig = desktopSignature(S)
@@ -709,7 +709,7 @@ function wm.open(spec)
         immediate = spec.immediate, onCreate = register,
     }
     if not pid then
-        wm.notify("Nie mozna uruchomic: " .. tostring(err), "error", S)
+        wm.notify("Nie można uruchomić: " .. tostring(err), "error", S)
         return nil, err
     end
     invalidate()
@@ -851,13 +851,16 @@ function wm.close(win, force)
 end
 
 -- Powiadomienie w sesji S (domyslnie aktywnej).
+-- text moze miec polskie litery (UTF-8): w pikselach karta z czcionka
+-- systemu (gui/menus.lua), w trybie tekstowym - bez ogonkow.
 function wm.notify(text, level, S)
     S = S or session
     if not S then return end
-    local lines = ui.wrap(tostring(text), 28)
+    text = tostring(text)
+    local lines = ui.wrap(ui.ascii(text), 28)
     if #lines > 3 then lines = { lines[1], lines[2], ui.trunc(lines[3] .. " ...", 28) } end
     local list = S.toasts
-    list[#list + 1] = { lines = lines, level = level or "info", expires = kernel.uptime() + 3 + #lines }
+    list[#list + 1] = { text = text, lines = lines, level = level or "info", expires = kernel.uptime() + 3 + #lines }
     while #list > 3 do table.remove(list, 1) end
     if S == session then invalidate() end
 end
@@ -2082,7 +2085,23 @@ local function toastWidth(t)
 end
 
 -- Powiadomienia w prawym dolnym rogu, nad paskiem zadan (najnowsze na dole).
+-- W pikselach - karty z gui/menus.lua (skladane w flushPixels, bar.tp).
 local function drawToasts()
+    bar.tp = nil
+    if pixelOn and bar.pm then
+        local shadow = shadowsOn() and (ui.themeName == "dark" and 0.55 or 0.3) or nil
+        bar.pm.toasts(toasts, { w = W * pixel.FW, top = (H - bar.h) * pixel.FH, shadow = shadow })
+        local tp = {}
+        for _, t in ipairs(toasts) do
+            t.x = nil
+            if t.P then
+                t.P.r1, t.P.r2 = bar.pm.rows(t, pixel.FH)
+                tp[#tp + 1] = t
+            end
+        end
+        bar.tp = tp[1] and tp or nil
+        return
+    end
     local y = H - bar.h
     for i = #toasts, 1, -1 do
         local t = toasts[i]
@@ -2590,6 +2609,18 @@ local function flushPixels()
                 curX, curC = cx, HEXIDX[HEX[ccolor]]
                 parts[#parts + 1] = "k" .. cx .. ":" .. curC
             end
+            -- powiadomienia (karty w pikselach), pod menu
+            local tps
+            if bar.tp then
+                for _, t in ipairs(bar.tp) do
+                    local P = t.P
+                    if y >= P.r1 and y <= P.r2 then
+                        tps = tps or {}
+                        tps[#tps + 1] = t
+                        parts[#parts + 1] = "T" .. tostring(P) .. P.sig .. ":" .. PAL.hwGen
+                    end
+                end
+            end
             -- menu w pikselach (z cieniem) nad wszystkim
             local mp = menu and menu.P
             if mp and (y < mp.r1 or y > mp.r2) then mp = nil end
@@ -2601,6 +2632,9 @@ local function flushPixels()
                 local out = PX.renderer:row(t, f, b, spans, curX, curC, opts)
                 if sprites then overlaySprites(out, y, sprites) end
                 if edgeXs then PAL.applyEdges(out, y, edgeXs) end
+                if tps then
+                    for _, t in ipairs(tps) do bar.pm.composite(t, out, y, pixel.FH, W * pixel.FW, bar.lut(), PAL.blend) end
+                end
                 if mp then bar.pm.composite(menu, out, y, pixel.FH, W * pixel.FW, bar.lut(), PAL.blend) end
                 PX.real.drawPixels(0, (y - 1) * pixel.FH, out)
                 lastSig[y] = sig
@@ -3033,7 +3067,7 @@ local function iconMenu(it, x, y)
                 session.config.desktop[id] = false
                 saveConfig(session)
                 layoutIcons(session)
-                wm.notify("Ikone mozna przywrocic w Ustawieniach", "info")
+                wm.notify("Ikonę można przywrócić w Ustawieniach", "info")
             end },
         }, it.app.name)
         return
@@ -3221,7 +3255,7 @@ local function dropIcon(it, x, y)
     if target and target.isDir and it.file then
         local dest = fs.combine(target.file, it.name)
         if fs.exists(dest) then
-            wm.notify("W folderze " .. target.name .. " jest juz " .. it.name, "error")
+            wm.notify("W folderze " .. target.name .. " jest już " .. it.name, "error")
         else
             local ok, err = pcall(fs.move, it.file, dest)
             if ok then
@@ -3268,7 +3302,10 @@ local function onClick(button, x, y, px, py)
     end
     -- powiadomienie: klikniecie zamyka
     for i, t in ipairs(toasts) do
-        if t.x and x >= t.x and x < t.x + t.w and y >= t.y and y < t.y + t.h then
+        local P = t.P
+        local hit = t.x and x >= t.x and x < t.x + t.w and y >= t.y and y < t.y + t.h
+        if P and pixelOn and px then hit = px >= P.x and px < P.x + P.w and py >= P.y and py < P.y + P.h end
+        if hit then
             table.remove(toasts, i)
             invalidate()
             return
@@ -3597,7 +3634,7 @@ local function onTick()
         for _, win in ipairs(S.windows) do
             if win.closing and t - win.closing > 2 and byPid[win.pid] then
                 kernel.kill(win.pid, true)
-                if not S.loggingOut then wm.notify("Wymuszono zamkniecie: " .. win.title, "warn", S) end
+                if not S.loggingOut then wm.notify("Wymuszono zamknięcie: " .. win.title, "warn", S) end
             end
         end
         if S.loggingOut and #S.windows == 0 then finishLogout(S) end

@@ -98,7 +98,7 @@ return function(ctx)
             end
             kernel.log("warn", "Pulpit zakonczyl dzialanie (%s) - restart", tostring(err or "zabity"))
             desktop = startDesktop()
-            wm.notify(ok and "Pulpit zostal uruchomiony ponownie" or ("Pulpit ulegl awarii i zostal uruchomiony ponownie: " .. tostring(err)), "warn")
+            wm.notify(ok and "Pulpit został uruchomiony ponownie" or ("Pulpit uległ awarii i został uruchomiony ponownie: " .. tostring(err)), "warn")
         end
     end
 end
