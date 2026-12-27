@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - instalator (interfejs w pikselach, w stylu Ustawien)
+  NexiOS - instalator (interfejs w pikselach, w stylu Ustawien)
 
   Uruchamia go install.lua z katalogu tymczasowego, w ktorym sa biblioteki
   systemu (iskra.root wskazuje tam). Globalne "installer": { tmp, repo,
@@ -254,9 +254,9 @@ local PAGE = {}
 
 function PAGE.welcome(y)
     local TH = A.TH
-    y = title(y, "Witaj w Iskra OS")
+    y = title(y, "Witaj w NexiOS")
     local rem = net.remote
-    local what = rem and ("Iskra OS " .. update.label(rem.info)) or "Iskra OS"
+    local what = rem and ("NexiOS " .. update.label(rem.info)) or "NexiOS"
     y = para(y, "Instalator zainstaluje " .. what .. " z repozytorium github.com/" .. I.repo .. ".") + 6
     y = header(y, "Wymagania")
     card(y, 3 * RH)
@@ -284,7 +284,7 @@ function PAGE.welcome(y)
     end
     y = y + 12
     if ex then
-        y = para(y, "Na tym komputerze jest już Iskra OS"
+        y = para(y, "Na tym komputerze jest już NexiOS"
             .. (ex.version and (" " .. update.label(ex.version)) or "") .. ".", TH.sub) + 8
     end
     if rem and #rem.info.notes > 0 then
@@ -317,7 +317,7 @@ function PAGE.mode(y)
     local TH = A.TH
     y = title(y, "Rodzaj instalacji")
     local who = ex.accounts and (" Konta: " .. table.concat(ex.users, ", ") .. ".") or ""
-    y = para(y, "Na tym komputerze jest już Iskra OS"
+    y = para(y, "Na tym komputerze jest już NexiOS"
         .. (ex.version and (" " .. update.label(ex.version)) or "") .. "." .. who) + 6
     local opts = {
         { id = "replace", title = "Podmień pliki systemowe",
@@ -516,7 +516,7 @@ function PAGE.done(y)
     local TH = A.TH
     A:iconTile(CX + 2, y + 4, "check", "ok", TH.page)
     A:text(CX + 40, y + 6, "Gotowe", TH.text, true)
-    local ly = para(y + 18, "Zainstalowano Iskra OS " .. update.label(net.remote.info) .. ".", TH.sub, CX + 40, CW - 42)
+    local ly = para(y + 18, "Zainstalowano NexiOS " .. update.label(net.remote.info) .. ".", TH.sub, CX + 40, CW - 42)
     y = max(y + 44, ly + 8)
     local who = needAccounts() and util.trim(st.user.text) or nil
     y = para(y, "Po ponownym uruchomieniu komputera system wystartuje" .. (st.autostart and " sam" or
@@ -534,7 +534,7 @@ local function drawSidebar()
     S:fill(0, 0, SBW, H, TH.side)
     S:fill(SBW - 1, 0, 1, H, TH.sideLine)
     if logo then S:image(logo, 9, 8) end
-    A:text(26, 8, "Iskra OS", TH.text, true)
+    A:text(26, 8, "NexiOS", TH.text, true)
     A:text(26, 18, "Instalator", TH.sub)
     local y = 36
     local cur = stepIndex(st.step)

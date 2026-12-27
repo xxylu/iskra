@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - C/C++: parser (tokeny -> drzewo skladni)
+  NexiOS - C/C++: parser (tokeny -> drzewo skladni)
 
   parser.parse(tokens) -> { items = { funkcje, deklaracje globalne } }
   Wezly maja pole k (rodzaj) i line/col (miejsce w pliku).

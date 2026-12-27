@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - tapety z obrazkow
+  NexiOS - tapety z obrazkow
 
   Obslugiwane pliki:
     .nfp   - obrazek z programu "paint" (i z Paint w Iskrze): jeden znak =

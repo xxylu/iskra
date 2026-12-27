@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - kosz (kazdy uzytkownik ma wlasny: ~/.kosz)
+  NexiOS - kosz (kazdy uzytkownik ma wlasny: ~/.kosz)
 
   Usuniety plik albo folder jest przenoszony do ~/.kosz pod niepowtarzalna
   nazwa; spis (~/.kosz/.spis, textutils.serialize) pamieta, skad pochodzi

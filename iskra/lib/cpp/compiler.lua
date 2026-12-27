@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - C/C++: kompilator (drzewo skladni -> kod Lua)
+  NexiOS - C/C++: kompilator (drzewo skladni -> kod Lua)
 
   compiler.compile(ast) -> zrodlo Lua, mapa linii (linia Lua -> linia C),
                            informacje o main

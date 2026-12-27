@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Scena 3D
+  NexiOS - Scena 3D
 
   Programowy silnik 3D napisany w czystej Lua, bez zadnej akceleracji.
   Wszystko liczy procesor i rysuje do okna graficznego (256 kolorow):

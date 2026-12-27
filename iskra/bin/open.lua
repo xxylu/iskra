@@ -1,8 +1,8 @@
--- Iskra OS - open: otwiera aplikacje albo plik w nowym oknie
+-- NexiOS - open: otwiera aplikacje albo plik w nowym oknie
 --   open <aplikacja> [argumenty]   np. "open files /rom"
 --   open <plik>                    aplikacja skojarzona z rozszerzeniem
 if not (iskra and iskra.gui) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

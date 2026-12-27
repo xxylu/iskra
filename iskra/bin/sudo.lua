@@ -1,8 +1,8 @@
--- Iskra OS - sudo: wykonuje polecenie z uprawnieniami roota
+-- NexiOS - sudo: wykonuje polecenie z uprawnieniami roota
 --   sudo <polecenie> [argumenty]   np. sudo edit /startup.lua
 -- Haslo roota jest pamietane przez 5 minut (dla tego uzytkownika).
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

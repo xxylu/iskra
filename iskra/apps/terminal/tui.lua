@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Terminal: zwykly shell CraftOS w oknie (wersja tekstowa - bez trybu graficznego).
+  NexiOS - Terminal: zwykly shell CraftOS w oknie (wersja tekstowa - bez trybu graficznego).
 
   Uzycie: terminal [--hold] [polecenie...]
     bez argumentow  - interaktywny shell (startuje w katalogu domowym)
@@ -49,7 +49,7 @@ local parent = setmetatable({
 }, { __index = shell })
 if #args == 0 then
     term.setTextColor(colors.yellow)
-    print("Iskra OS " .. iskra.version .. " - uzytkownik " .. kernel.whoami())
+    print("NexiOS " .. iskra.version .. " - uzytkownik " .. kernel.whoami())
     term.setTextColor(colors.white)
 end
 -- "polecenie &" uruchamia w tle (zamiana linii na "bgrun polecenie")

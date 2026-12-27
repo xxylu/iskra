@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - rejestr aplikacji
+  NexiOS - rejestr aplikacji
 
   Kazda aplikacja to osobny folder, np. /iskra/apps/pliki/:
     app.lua   - opis aplikacji (tabela, patrz nizej)

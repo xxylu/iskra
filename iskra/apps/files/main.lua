@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Pliki (wersja graficzna)
+  NexiOS - Pliki (wersja graficzna)
   Uzycie: files [katalog]   (domyslnie katalog domowy)
 
   Jak Finder w macOS: pasek narzedzi (wstecz / dalej / wyzej, nazwa

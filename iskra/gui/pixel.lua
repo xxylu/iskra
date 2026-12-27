@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - tryb graficzny CraftOS-PC (term.setGraphicsMode)
+  NexiOS - tryb graficzny CraftOS-PC (term.setGraphicsMode)
 
   CraftOS-PC pozwala przelaczyc ekran w tryb pikselowy: 1 = 16 kolorow,
   2 = 256 kolorow (paleta 0-255). W trybie graficznym ekran pokazuje

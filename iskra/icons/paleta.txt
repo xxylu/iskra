@@ -1,4 +1,4 @@
--- Paleta ikon pikselowych Iskra OS (tryb graficzny): indeks i kolor.
+-- Paleta ikon pikselowych NexiOS (tryb graficzny): indeks i kolor.
 -- Kolory 00-0f sa systemowe; tu sa dodatkowe (ce-fd).
 ce 8a898a
 cf fafafa

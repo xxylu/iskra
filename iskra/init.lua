@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - proces init (PID 1)
+  NexiOS - proces init (PID 1)
 
   Pierwszy proces systemu:
     1. pokazuje ekran startowy z dziennikiem uruchamiania,
@@ -33,7 +33,7 @@ return function(ctx)
     center(top, "\\ | /", colors.orange)
     center(top + 1, "-- \4 --", colors.yellow)
     center(top + 2, "/ | \\", colors.orange)
-    center(top + 4, "Iskra OS " .. ctx.version, colors.white)
+    center(top + 4, "NexiOS " .. ctx.version, colors.white)
 
     local y = top + 6
     local x = math.max(1, math.floor((w - 30) / 2))

@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Paint: program paint z CraftOS w oknie (wersja tekstowa - bez trybu graficznego).
+  NexiOS - Paint: program paint z CraftOS w oknie (wersja tekstowa - bez trybu graficznego).
   Uzycie: paint [plik.nfp] - bez argumentu pyta o nazwe rysunku
   (domyslnie na pulpicie).
 ]]

@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - uaktualnienia systemu z repozytorium na GitHubie
+  NexiOS - uaktualnienia systemu z repozytorium na GitHubie
 
   Plik .version (w katalogu glownym komputera i w repozytorium):
 
@@ -185,7 +185,7 @@ end
 -- ---------------------------------------------------------------------
 -- HTTP
 -- ---------------------------------------------------------------------
-local HEADERS = { ["User-Agent"] = "Iskra-OS-Updater" }
+local HEADERS = { ["User-Agent"] = "NexiOS-Updater" }
 
 local function netError(err, code)
     if code == 404 then return "Nie znaleziono (404)" end

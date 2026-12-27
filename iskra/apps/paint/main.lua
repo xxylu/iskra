@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Paint (wersja graficzna): rysunki .nfp
+  NexiOS - Paint (wersja graficzna): rysunki .nfp
   Uzycie: paint [plik.nfp]   - bez argumentu: nowy rysunek 24 x 12
 
   Piksel rysunku .nfp to jedna komorka ekranu tekstowego (6 x 9 pikseli),

@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Ustawienia (wersja graficzna)
+  NexiOS - Ustawienia (wersja graficzna)
 
   Okno w trybie graficznym CraftOS-PC (256 kolorow), rysowane w pikselach
   biblioteka lib/pui.lua. Wyglad jak Ustawienia systemowe macOS: po lewej
@@ -625,7 +625,7 @@ local function drawSystem(y)
     card(y, 46)
     systemIcon(L, y + 9)
     local tx = L + 32
-    S:text(F, tx, y + 8, F:fit("Iskra OS " .. iskra.version, R - tx, true), TH.text, true)
+    S:text(F, tx, y + 8, F:fit("NexiOS " .. iskra.version, R - tx, true), TH.text, true)
     S:text(F, tx, y + 19, F:fit("Jądro " .. kernel.version, R - tx), TH.sub)
     local cl = os.getComputerLabel()
     S:text(F, tx, y + 30, F:fit("Komputer #" .. os.getComputerID() .. (cl and (" \"" .. cl .. "\"") or ""), R - tx), TH.sub)
@@ -853,7 +853,7 @@ local function drawUpdates(y)
     card(y, 46)
     systemIcon(L, y + 9)
     local tx = L + 32
-    S:text(F, tx, y + 8, F:fit("Iskra OS " .. updLib.label(cur), R - tx, true), TH.text, true)
+    S:text(F, tx, y + 8, F:fit("NexiOS " .. updLib.label(cur), R - tx, true), TH.text, true)
     local line, col = "Zainstalowana wersja", TH.sub
     if st == "checking" then
         line = "Sprawdzanie uaktualnień..."
@@ -896,7 +896,7 @@ local function drawUpdates(y)
         end
         local listH = 6 + 11 + (#items > 0 and 4 or 0) + n * 10 + (#items > 1 and (#items - 1) * 3 or 0) + 5
         card(y, listH + RH)
-        S:text(F, L, y + 7, F:fit("Iskra OS " .. updLib.label(info), R - L, true), TH.text, true)
+        S:text(F, L, y + 7, F:fit("NexiOS " .. updLib.label(info), R - L, true), TH.text, true)
         local ly = y + 6 + 11 + 4
         for _, lines in ipairs(items) do
             S:disc(L + 1, ly + 2, 3, TH.sub, pal)
@@ -1277,7 +1277,7 @@ function updStep()
         local done, n, err = asRoot(UPD_ROOT, updLib.install, t.result)
         if done and n then
             upd.state = "installed"
-            say("Zainstalowano Iskra OS " .. updLib.label(t.result.info))
+            say("Zainstalowano NexiOS " .. updLib.label(t.result.info))
         elseif done then
             upd.err = "Instalacja nie powiodła się: " .. tostring(err)
         end

@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - usluga "daemond": demony, czyli programy dzialajace w tle
+  NexiOS - usluga "daemond": demony, czyli programy dzialajace w tle
   (odpowiednik demonow i systemctl z Linuksa)
 
   Demon to zwykly program Lua w folderze:

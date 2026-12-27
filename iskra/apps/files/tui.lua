@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Pliki: menedzer plikow (wersja tekstowa - bez trybu graficznego)
+  NexiOS - Pliki: menedzer plikow (wersja tekstowa - bez trybu graficznego)
   Uzycie: files [katalog]   (domyslnie katalog domowy)
 
   Podwojne klikniecie / Enter - otworz (folder; plik - aplikacja skojarzona

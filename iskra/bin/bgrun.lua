@@ -1,9 +1,9 @@
--- Iskra OS - bgrun: uruchamia polecenie w tle (jak "polecenie &" w Linuksie)
+-- NexiOS - bgrun: uruchamia polecenie w tle (jak "polecenie &" w Linuksie)
 --   bgrun <polecenie> [argumenty]   albo krocej:  polecenie argumenty &
 -- Program dziala bez wlasnego okna; to, co wypisze, pojawia sie w tym
 -- terminalu. Lista zadan: jobs, zatrzymanie: kill <pid>.
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 local args = { ... }

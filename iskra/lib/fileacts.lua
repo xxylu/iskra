@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Pliki: wspolna logika menedzera plikow
+  NexiOS - Pliki: wspolna logika menedzera plikow
 
   Uzywaja jej obie wersje aplikacji Pliki: pikselowa (apps/files/main.lua)
   i tekstowa (apps/files/tui.lua). Tu jest tylko logika - zawartosc

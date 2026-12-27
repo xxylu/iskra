@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - O systemie (wersja graficzna)
+  NexiOS - O systemie (wersja graficzna)
 
   Jak "Ten Mac" w macOS: po lewej duza ikona, nazwa i wersja systemu,
   po prawej karta z informacjami o komputerze (odswiezana co sekunde).
@@ -61,7 +61,7 @@ function A:draw()
             y = y + img.h + 6
         end
     end
-    self:center(lx, lw, y, "Iskra OS", TH.text, true)
+    self:center(lx, lw, y, "NexiOS", TH.text, true)
     y = y + 12
     self:center(lx, lw, y, "Wersja " .. tostring(iskra.version), TH.sub)
     y = y + 11

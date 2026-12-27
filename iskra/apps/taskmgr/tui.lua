@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Menedzer zadan
+  NexiOS - Menedzer zadan
   Zakladka "Procesy": lista procesow jadra; mozna je zakonczyc (terminate),
   zabic (kill) albo wstrzymac i wznowic. Procesy innych uzytkownikow
   wymagaja hasla roota. Zakladka "Dziennik": log jadra.

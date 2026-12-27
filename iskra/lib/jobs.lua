@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - obsluga "polecenie &" w terminalu.
+  NexiOS - obsluga "polecenie &" w terminalu.
   Opakowuje funkcje read() shella CraftOS: linia zakonczona znakiem "&"
   zamieniana jest na "bgrun polecenie", ktore uruchamia je w tle.
 ]]

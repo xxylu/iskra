@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - usluga "devmon" (dziala w tle, bez okna)
+  NexiOS - usluga "devmon" (dziala w tle, bez okna)
 
   Nasluchuje zdarzen o urzadzeniach i wysyla przez IPC do uslugi "wm"
   (pulpitu) prosbe o pokazanie powiadomienia. Przyklad uslugi systemowej

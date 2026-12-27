@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Edytor: wbudowany edytor CraftOS (edit) w oknie (wersja tekstowa - bez trybu graficznego).
+  NexiOS - Edytor: wbudowany edytor CraftOS (edit) w oknie (wersja tekstowa - bez trybu graficznego).
   Uzycie: editor [plik]   - bez argumentu pyta o nazwe pliku.
   W edytorze: Ctrl otwiera menu (Save, Run, Exit...). "Run" otwiera
   program w nowym oknie. Plik bez prawa zapisu edit oznacza jako

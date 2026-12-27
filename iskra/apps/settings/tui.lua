@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Ustawienia (wersja tekstowa)
+  NexiOS - Ustawienia (wersja tekstowa)
 
   Uzywana na komputerach bez trybu graficznego (CC w Minecrafcie) -
   na CraftOS-PC Ustawienia sa rysowane w pikselach (main.lua).
@@ -507,7 +507,7 @@ local function drawSystem(y)
     y = pageTitle(y, "System")
     card(y, 3)
     icon(L, y, PAGES[1], P.card)
-    label(y, "Iskra OS " .. iskra.version, nil, P.text, L + 2)
+    label(y, "NexiOS " .. iskra.version, nil, P.text, L + 2)
     label(y + 1, "Jadro " .. kernel.version, nil, P.sub, L + 2)
     local cl = os.getComputerLabel()
     label(y + 2, "Komputer #" .. os.getComputerID() .. (cl and (" \"" .. cl .. "\"") or ""), nil, P.sub, L + 2)
@@ -637,7 +637,7 @@ local function drawSidebar()
         y = y + 1
     end
     if y < H then
-        ui.write(2, H, ui.trunc("Iskra OS " .. iskra.version, SW - 2), P.sideSub, P.side)
+        ui.write(2, H, ui.trunc("NexiOS " .. iskra.version, SW - 2), P.sideSub, P.side)
     end
 end
 

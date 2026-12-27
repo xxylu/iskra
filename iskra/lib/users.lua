@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - konta uzytkownikow i uprawnienia do plikow
+  NexiOS - konta uzytkownikow i uprawnienia do plikow
 
   * Konta trzymane sa w /iskra/etc/passwd (tylko root moze go czytac).
     Hasla nie sa zapisywane wprost: zapisujemy sol i skrot SHA-256

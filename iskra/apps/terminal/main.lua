@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Terminal (wersja graficzna): shell CraftOS w oknie
+  NexiOS - Terminal (wersja graficzna): shell CraftOS w oknie
 
   Uzycie: terminal [--hold] [polecenie...]
     bez argumentow  - interaktywny shell (startuje w katalogu domowym)
@@ -359,7 +359,7 @@ end
 local co = coroutine.create(function()
     if #args == 0 then
         term.setTextColor(colors.yellow)
-        print("Iskra OS " .. iskra.version .. " - uzytkownik " .. kernel.whoami())
+        print("NexiOS " .. iskra.version .. " - uzytkownik " .. kernel.whoami())
         term.setTextColor(colors.white)
     end
     os.run({ shell = parent, multishell = multishell, read = shellRead }, "/rom/programs/shell.lua", table.unpack(args))

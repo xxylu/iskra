@@ -1,6 +1,6 @@
--- Iskra OS - jobs: zadania uruchomione w tle z tego terminala (polecenie &)
+-- NexiOS - jobs: zadania uruchomione w tle z tego terminala (polecenie &)
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 local k = iskra.kernel

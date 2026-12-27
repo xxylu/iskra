@@ -1,6 +1,6 @@
--- Iskra OS - ps: lista procesow jadra (wywolanie: ps)
+-- NexiOS - ps: lista procesow jadra (wywolanie: ps)
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

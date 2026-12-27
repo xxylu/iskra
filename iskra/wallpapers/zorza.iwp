@@ -1,4 +1,4 @@
--- Iskra OS: tapeta rysowana (tryb graficzny, pelna rozdzielczosc ekranu)
+-- NexiOS: tapeta rysowana (tryb graficzny, pelna rozdzielczosc ekranu)
 -- Zorza polarna nad gorami i jeziorem. Inne "seed" = inny uklad gor i zorzy.
 scene = zorza
 seed = 7

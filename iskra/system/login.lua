@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - ekran logowania (proces systemowy, dziala jako root)
+  NexiOS - ekran logowania (proces systemowy, dziala jako root)
 
   Uruchamiany przez pulpit na calym ekranie, gdy nikt nie jest zalogowany,
   po zablokowaniu ekranu albo przy przelaczaniu uzytkownika.
@@ -603,7 +603,7 @@ local function drawSetup()
     local cy = max(4, floor((PH - ch) / 2))
     glass(cx, cy, cw, ch, 10, "glass")
     local y = cy + 9
-    S:text(F, cx + 12, y, "Witaj w Iskra OS", C.text, true)
+    S:text(F, cx + 12, y, "Witaj w NexiOS", C.text, true)
     y = y + 11
     S:text(F, cx + 12, y, F:fit("Utwórz konto i ustaw hasło roota", cw - 24), C.muted)
     y = y + 15

@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - menu pulpitu w trybie graficznym (CraftOS-PC)
+  NexiOS - menu pulpitu w trybie graficznym (CraftOS-PC)
 
   Menu Start, menu uzytkownika (sesji) i menu podreczne (prawy przycisk
   myszy) rysowane w pikselach czcionka i kontrolkami lib/pui.lua - tak

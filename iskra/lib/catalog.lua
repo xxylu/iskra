@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - katalog aplikacji z repozytorium
+  NexiOS - katalog aplikacji z repozytorium
 
   Lista aplikacji, ktore mozna zainstalowac z repozytorium systemu
   (Ustawienia > Aplikacje, instalator). system = true: aplikacja

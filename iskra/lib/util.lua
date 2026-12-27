@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - drobne funkcje wspolne dla programow (tekst, pliki, nazwy)
+  NexiOS - drobne funkcje wspolne dla programow (tekst, pliki, nazwy)
 
   Bez grafiki i bez stanu - laduja ja aplikacje pikselowe i tekstowe:
       local util = dofile(fs.combine(iskra.root, "lib/util.lua"))

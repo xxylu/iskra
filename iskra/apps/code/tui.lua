@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Code: edytor kodu (Kod w stylu VS Code + pomysly z Consult)
+  NexiOS - Code: edytor kodu (Kod w stylu VS Code + pomysly z Consult)
   (wersja tekstowa - bez trybu graficznego)
   Uzycie: code [plik | folder]
 
@@ -101,7 +101,7 @@ local function saveCfg()
         local dir = fs.getDir(CFG_PATH)
         if not fs.isDir(dir) then fs.makeDir(dir) end
         local h = fs.open(CFG_PATH, "w")
-        h.write("-- Ustawienia edytora Code (Iskra OS). Kolory: nazwy z API colors, np. \"red\".\n"
+        h.write("-- Ustawienia edytora Code (NexiOS). Kolory: nazwy z API colors, np. \"red\".\n"
             .. "-- scheme: auto, jasny, ciemny, consult, dos, monokai, papier\n"
             .. textutils.serialize(cfg) .. "\n")
         h.close()
@@ -2429,7 +2429,7 @@ end
 local function about()
     ui.dialog {
         title = "O programie",
-        text = "Code " .. VERSION .. " - edytor kodu Iskra OS. Laczy Kod (karty, drzewo plikow, "
+        text = "Code " .. VERSION .. " - edytor kodu NexiOS. Laczy Kod (karty, drzewo plikow, "
             .. "szukanie, cofanie) z pomyslami z edytora Consult (sammyforreal): pasek menu, "
             .. "podpowiedzi z API, znaki specjalne, wlasne kolory.",
         buttons = { "OK" },

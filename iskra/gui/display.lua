@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - ekrany: rozdzielczosc logiczna, skala, monitory, kopia pulpitu
+  NexiOS - ekrany: rozdzielczosc logiczna, skala, monitory, kopia pulpitu
 
   Pulpit rysuje klatke w rozdzielczosci logicznej (W x H komorek po 6 x 9
   pikseli), a ten modul rozciaga ja na prawdziwy ekran (najblizszy

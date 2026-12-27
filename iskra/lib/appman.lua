@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - menedzer aplikacji (Ustawienia > Aplikacje)
+  NexiOS - menedzer aplikacji (Ustawienia > Aplikacje)
 
   Aplikacje systemu sa w /iskra/apps/<id>, aplikacje uzytkownika
   w ~/.iskra/apps/<id>. Katalog aplikacji z repozytorium: lib/catalog.lua.

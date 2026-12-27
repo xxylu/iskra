@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - okno z prosba o haslo roota dla operacji systemowych
+  NexiOS - okno z prosba o haslo roota dla operacji systemowych
   wywolywanych z pulpitu (np. "Wyjdz do CraftOS"), wersja graficzna.
   Uzycie: sudo <akcja>    akcje: exit
   Bez trybu graficznego - wersja tekstowa z system/sudo_tui.lua.

@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - okno "Otworz za pomoca..."
+  NexiOS - okno "Otworz za pomoca..."
   (wersja tekstowa dla komputerow bez trybu graficznego; uruchamia ja
   system/openwith.lua)
   Uzycie: openwith <plik>

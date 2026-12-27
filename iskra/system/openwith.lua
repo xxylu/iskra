@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - okno "Otworz za pomoca..." (wersja graficzna)
+  NexiOS - okno "Otworz za pomoca..." (wersja graficzna)
   Uzycie: openwith <plik>
 
   Pokazuje aplikacje z folderu aplikacji, ktore potrafia otworzyc plik

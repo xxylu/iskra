@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Edytor (wersja graficzna)
+  NexiOS - Edytor (wersja graficzna)
   Uzycie: editor [plik]   - bez argumentu: nowy dokument
 
   Prosty edytor tekstu jak TextEdit: czcionka proporcjonalna z polskimi

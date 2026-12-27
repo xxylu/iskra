@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - biblioteka interfejsu dla aplikacji (ui)
+  NexiOS - biblioteka interfejsu dla aplikacji (ui)
 
   Rysuje zawsze na term.current(), czyli w oknie aplikacji. Zawiera:
     * tekst:    ui.trunc, ui.pad, ui.wrap, ui.formatSize, ui.formatTime

@@ -1,9 +1,9 @@
--- Iskra OS - kill: konczy procesy (wywolanie: kill [-9] <pid> [pid...])
+-- NexiOS - kill: konczy procesy (wywolanie: kill [-9] <pid> [pid...])
 --   bez -9: wysyla "terminate" (program moze posprzatac)
 --   z -9:   natychmiast usuwa proces
 -- Procesy innych uzytkownikow moze konczyc tylko root (sudo kill ...).
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

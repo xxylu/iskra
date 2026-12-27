@@ -1,7 +1,7 @@
--- Iskra OS - su: powloka innego uzytkownika (domyslnie roota)
+-- NexiOS - su: powloka innego uzytkownika (domyslnie roota)
 --   su [uzytkownik]    "exit" wraca do poprzedniej powloki
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

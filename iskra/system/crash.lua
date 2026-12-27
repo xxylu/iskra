@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - raport bledu programu (otwierany automatycznie przez pulpit,
+  NexiOS - raport bledu programu (otwierany automatycznie przez pulpit,
   gdy program w oknie zakonczy sie bledem), wersja graficzna.
   Argumenty: tytul okna, komunikat bledu, slad stosu.
   Na karcie - slad stosu (przewijany); "Kopiuj" - caly raport do schowka.

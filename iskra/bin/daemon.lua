@@ -1,4 +1,4 @@
--- Iskra OS - daemon: zarzadzanie demonami (programami w tle), jak systemctl
+-- NexiOS - daemon: zarzadzanie demonami (programami w tle), jak systemctl
 --   daemon [list]                lista demonow i ich stan
 --   daemon start|stop|restart <nazwa>
 --   daemon enable|disable <nazwa>   autostart (systemowe: przy starcie
@@ -8,7 +8,7 @@
 -- Demony systemowe (/iskra/daemons) wymagaja sudo: sudo daemon start ...
 -- Wlasne demony: ~/.iskra/daemons/<nazwa>.lua (bez roota).
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 local kernel = iskra.kernel

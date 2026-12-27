@@ -1,8 +1,8 @@
--- Iskra OS - update: uaktualnienia systemu z repozytorium na GitHubie
+-- NexiOS - update: uaktualnienia systemu z repozytorium na GitHubie
 --   update           sprawdza, czy jest nowa wersja
 --   update install   pobiera i instaluje nowa wersje (haslo roota)
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

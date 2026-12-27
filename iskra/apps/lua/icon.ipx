@@ -1,4 +1,4 @@
--- Iskra OS: ikona pikselowa (tryb graficzny), 24x27 pikseli
+-- NexiOS: ikona pikselowa (tryb graficzny), 24x27 pikseli
 -- ".." przezroczysty, "::" cien, 00-0f kolory systemowe, ce-fd paleta ikon
 ipx 24 27
 ................................................

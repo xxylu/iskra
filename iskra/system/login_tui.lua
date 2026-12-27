@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - ekran logowania, wersja tekstowa (komputery bez trybu
+  NexiOS - ekran logowania, wersja tekstowa (komputery bez trybu
   graficznego, np. CC w Minecrafcie; uruchamia ja system/login.lua)
 
   Uruchamiany przez pulpit na calym ekranie, gdy nikt nie jest zalogowany,
@@ -462,7 +462,7 @@ local function drawSetup()
     local py = math.max(2, math.floor((H - 1 - ph) / 2) + 1)
     rounded(px, py, pw, ph, C.card)
     local y = py + 1
-    text(px + 2, y, "Witaj w Iskra OS", C.cardText, C.card)
+    text(px + 2, y, "Witaj w NexiOS", C.cardText, C.card)
     text(px + 2, y + 1, ui.trunc("Utworz konto i ustaw haslo roota", pw - 4), C.cardMuted, C.card)
     y = y + 3
     layoutInfo.setup = { x = px + 2, y = y, w = pw - 4 }

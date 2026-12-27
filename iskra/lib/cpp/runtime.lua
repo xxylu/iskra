@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - C/C++: srodowisko uruchomieniowe dla skompilowanych programow
+  NexiOS - C/C++: srodowisko uruchomieniowe dla skompilowanych programow
 
   runtime.new(io) -> rt (tabela funkcji uzywanych przez wygenerowany kod)
     io.write(s)      - wypisanie tekstu

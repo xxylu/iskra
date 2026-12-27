@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - szkielet aplikacji graficznej (papp)
+  NexiOS - szkielet aplikacji graficznej (papp)
 
   Wspolny poczatek wszystkich aplikacji rysowanych w pikselach (lib/pui.lua),
   zeby wygladaly i zachowywaly sie tak samo jak Ustawienia:

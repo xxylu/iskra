@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Ustawienia: logika wspolna wersji pikselowej (main.lua)
+  NexiOS - Ustawienia: logika wspolna wersji pikselowej (main.lua)
   i tekstowej (tui.lua)
 
   Bez rysowania: lista tapet, typy plikow, autostart, ustawienia systemu,

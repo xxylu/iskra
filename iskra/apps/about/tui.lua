@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - O systemie (wersja tekstowa - bez trybu graficznego).
+  NexiOS - O systemie (wersja tekstowa - bez trybu graficznego).
   Wersja graficzna: main.lua.
 ]]
 
@@ -33,7 +33,7 @@ local function draw()
         ui.center(y + 2, "/ | \\", colors.orange, th.bg)
         y = y + 3
     end
-    ui.center(y, "Iskra OS " .. iskra.version, th.fg, th.bg)
+    ui.center(y, "NexiOS " .. iskra.version, th.fg, th.bg)
     y = y + 2
     for _, r in ipairs(rows) do
         if y > h - 2 then break end

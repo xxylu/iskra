@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - interfejs rysowany w pikselach (pui)
+  NexiOS - interfejs rysowany w pikselach (pui)
 
   Wspolna biblioteka elementow rysowanych w trybie graficznym CraftOS-PC
   (pasek zadan pulpitu, aplikacje - patrz tez lib/papp.lua):

@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - C/C++ (poziom 1): kompilacja do Lua i uruchamianie
+  NexiOS - C/C++ (poziom 1): kompilacja do Lua i uruchamianie
 
   local cpp = loadfile("/iskra/lib/cpp/init.lua")("/iskra/lib/cpp")
   cpp.compile(zrodlo) -> { ok = true, lua = kod, map = linie, main = info }

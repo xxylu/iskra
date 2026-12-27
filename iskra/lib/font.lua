@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - czcionka do trybu graficznego (CraftOS-PC)
+  NexiOS - czcionka do trybu graficznego (CraftOS-PC)
 
   Glify 6x9 pochodza z czcionki terminala ComputerCraft
   (c) 2011 Daniel Ratcliffe, ComputerCraft Public License (CCPL).

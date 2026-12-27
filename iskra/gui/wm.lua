@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - warstwa graficzna: menedzer okien, pulpit i sesje (wm)
+  NexiOS - warstwa graficzna: menedzer okien, pulpit i sesje (wm)
 
   Menedzer okien to zwykly proces jadra (dziala jako root), ktory
   rejestruje sie jako:
@@ -189,7 +189,7 @@ local SHADE = {
 }
 
 settings.define("iskra.theme", {
-    description = "Domyslny motyw Iskra OS dla nowych kont: \"light\" albo \"dark\".", default = "light", type = "string",
+    description = "Domyslny motyw NexiOS dla nowych kont: \"light\" albo \"dark\".", default = "light", type = "string",
 })
 
 local function invalidate() kernel.invalidate() end
@@ -3038,7 +3038,7 @@ local function startMenu()
         sessionMenu(m.x + m.w, row)
     end }
     local label = os.getComputerLabel()
-    openMenu("start", 1, 1, items, "Iskra OS" .. (label and (" - " .. label) or ""))
+    openMenu("start", 1, 1, items, "NexiOS" .. (label and (" - " .. label) or ""))
 end
 
 local function fileDialog(action, path, title)

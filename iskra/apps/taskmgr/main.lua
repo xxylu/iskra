@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - Menedzer zadan (wersja graficzna)
+  NexiOS - Menedzer zadan (wersja graficzna)
 
   Jak Monitor aktywnosci w macOS. Na pasku narzedzi: zakonczenie
   i wstrzymanie zaznaczonego procesu oraz przelacznik "Procesy / Dziennik".

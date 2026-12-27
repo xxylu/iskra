@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - C/C++: lekser i preprocesor
+  NexiOS - C/C++: lekser i preprocesor
 
   lexer.tokenize(src) -> lista tokenow { k = rodzaj, v = wartosc, line, col }
     k: "id", "kw", "num" (v = liczba, t = typ), "char" (v = kod), "str",

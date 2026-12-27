@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - uruchamianie systemu
+  NexiOS - uruchamianie systemu
   Uzycie: iskra
 
   Wymaga zaawansowanego komputera (kolorowy ekran + mysz) z CC: Tweaked.
@@ -9,11 +9,11 @@
 local VERSION = "1.0" -- gdy brak pliku .version (numer wersji czytany z niego przy starcie)
 
 if _G.iskra and _G.iskra.running then
-    printError("Iskra OS juz dziala.")
+    printError("NexiOS juz dziala.")
     return
 end
 if not term.isColor() then
-    printError("Iskra OS wymaga zaawansowanego komputera (kolorowy ekran i mysz).")
+    printError("NexiOS wymaga zaawansowanego komputera (kolorowy ekran i mysz).")
     return
 end
 local w, h = term.getSize()
@@ -111,7 +111,7 @@ if not ok then
     term.setBackgroundColor(colors.black)
     term.clear()
     term.setCursorPos(1, 1)
-    printError("Iskra OS: " .. tostring(mode))
+    printError("NexiOS: " .. tostring(mode))
     guardConsole()
     return
 end
@@ -122,5 +122,5 @@ elseif mode == "shutdown" then
     os.shutdown()
 end
 term.setTextColor(colors.orange)
-print("Iskra OS zakonczyl dzialanie. Do zobaczenia!")
+print("NexiOS zakonczyl dzialanie. Do zobaczenia!")
 term.setTextColor(colors.white)

@@ -1,8 +1,8 @@
--- Iskra OS - passwd: zmiana hasla
+-- NexiOS - passwd: zmiana hasla
 --   passwd            - wlasne haslo (trzeba podac obecne)
 --   passwd <konto>    - haslo innego konta (tylko root, np. sudo passwd jan)
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

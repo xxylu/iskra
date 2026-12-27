@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generator ikon pikselowych Iskra OS (.ipx, 24x27).
+"""Generator ikon pikselowych NexiOS (.ipx, 24x27).
 
 python3 gen.py <katalog iskra> <podglad.png>
 
@@ -621,7 +621,7 @@ def main():
         full[FIRST + i] = c
     os.makedirs(os.path.join(ISKRA, "icons"), exist_ok=True)
     with open(os.path.join(ISKRA, "icons", "paleta.txt"), "w") as f:
-        f.write("-- Paleta ikon pikselowych Iskra OS (tryb graficzny): indeks i kolor.\n")
+        f.write("-- Paleta ikon pikselowych NexiOS (tryb graficzny): indeks i kolor.\n")
         f.write("-- Kolory 00-0f sa systemowe; tu sa dodatkowe (ce-fd).\n")
         for i, c in enumerate(pal):
             f.write("%02x %02x%02x%02x\n" % (FIRST + i, *c))
@@ -659,7 +659,7 @@ def main():
             print("pomijam (brak folderu):", path)
             continue
         with open(path, "w") as f:
-            f.write("-- Iskra OS: ikona pikselowa (tryb graficzny), 24x27 pikseli\n")
+            f.write("-- NexiOS: ikona pikselowa (tryb graficzny), 24x27 pikseli\n")
             f.write("-- \"..\" przezroczysty, \"::\" cien, 00-0f kolory systemowe, ce-fd paleta ikon\n")
             f.write("ipx %d %d\n" % (W, H))
             f.write("\n".join(lines) + "\n")

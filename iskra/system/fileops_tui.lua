@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - male okienka operacji na plikach (uzywane przez pulpit)
+  NexiOS - male okienka operacji na plikach (uzywane przez pulpit)
   (wersja tekstowa dla komputerow bez trybu graficznego; uruchamia ja
   system/fileops.lua)
   Uzycie: fileops <akcja> <sciezka>

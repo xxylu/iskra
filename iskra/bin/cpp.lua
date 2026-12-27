@@ -1,4 +1,4 @@
--- Iskra OS - cpp: uruchamia programy w C i C++ (poziom 1)
+-- NexiOS - cpp: uruchamia programy w C i C++ (poziom 1)
 --   cpp plik.cpp [argumenty programu]
 --   cpp -i dane.txt plik.cpp     wejscie (cin/scanf) z pliku zamiast klawiatury
 --   cpp -c plik.cpp              tylko sprawdz bledy (bez uruchamiania)
@@ -27,7 +27,7 @@ end
 
 local function help()
     local text = [[
-C/C++ w Iskra OS - poziom 1
+C/C++ w NexiOS - poziom 1
 Typy: int, long long, unsigned, short, char, bool,
   float/double, string, auto, const, typedef/using
 Instrukcje: if/else, while, do-while, for, for (x : t),

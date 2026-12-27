@@ -1,7 +1,7 @@
--- Iskra OS - userdel: usuwa konto (tylko root)
+-- NexiOS - userdel: usuwa konto (tylko root)
 --   userdel [-r] <nazwa>    -r usuwa tez katalog domowy
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

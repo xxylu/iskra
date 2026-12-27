@@ -1,6 +1,6 @@
--- Iskra OS - useradd: nowe konto (tylko root, np. sudo useradd ola)
+-- NexiOS - useradd: nowe konto (tylko root, np. sudo useradd ola)
 if not (iskra and iskra.kernel) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 

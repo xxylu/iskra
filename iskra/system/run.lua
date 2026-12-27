@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - okno "Uruchom" (wersja graficzna)
+  NexiOS - okno "Uruchom" (wersja graficzna)
 
   Jedno pole z podpowiedziami (jak Spotlight): pisanie od razu pokazuje,
   co sie uruchomi:

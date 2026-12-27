@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - instalator (CraftOS-PC, tryb graficzny)
+  NexiOS - instalator (CraftOS-PC, tryb graficzny)
 
       wget https://raw.githubusercontent.com/xxylu/iskra/main/install.lua install.lua
       install [uzytkownik/repozytorium] [galaz]
@@ -34,16 +34,16 @@ local function fail(msg)
 end
 
 if not term.setGraphicsMode then
-    return fail("Instalator Iskra OS wymaga CraftOS-PC (tryb graficzny).")
+    return fail("Instalator NexiOS wymaga CraftOS-PC (tryb graficzny).")
 end
 if _G.iskra then
-    return fail("Iskra OS jest uruchomiona. Wylacz ja i uruchom instalator z powloki CraftOS.")
+    return fail("NexiOS jest uruchomiony. Wylacz go i uruchom instalator z powloki CraftOS.")
 end
 if not http then
     return fail("Internet (HTTP) jest wylaczony w ustawieniach komputera.")
 end
 
-local HEADERS = { ["User-Agent"] = "Iskra-OS-Installer" }
+local HEADERS = { ["User-Agent"] = "NexiOS-Installer" }
 
 local function get(url, accept)
     local h = { ["User-Agent"] = HEADERS["User-Agent"], Accept = accept }
@@ -73,7 +73,7 @@ local function restoreScreen()
 end
 
 -- biezacy commit galezi (pliki z jednego commitu - bez starej pamieci podrecznej)
-print("Iskra OS - instalator")
+print("NexiOS - instalator")
 write("Laczenie z github.com/" .. repo .. "... ")
 local ref = get("https://api.github.com/repos/" .. repo .. "/commits/" .. branch, "application/vnd.github.sha")
 ref = ref and ref:match("^%s*(%x+)%s*$")
@@ -120,12 +120,12 @@ if not ok then
 end
 if res == "reboot" or res == "done" then
     if self and fs.exists(self) and not fs.exists("/.git") then pcall(fs.delete, self) end
-    print("Iskra OS zostala zainstalowana.")
+    print("NexiOS zostal zainstalowany.")
     if res == "reboot" then
         sleep(0.5)
         os.reboot()
     end
-    print("Uruchom ponownie komputer (reboot), aby uruchomic Iskra OS.")
+    print("Uruchom ponownie komputer (reboot), aby uruchomic NexiOS.")
 else
     print("Instalacja anulowana. Pliki tymczasowe usuniete.")
 end

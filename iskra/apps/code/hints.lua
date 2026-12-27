@@ -200,7 +200,7 @@ local SIG = {
     ["settings.save"] = "([sciezka]) -> ok",
     ["settings.define"] = "(nazwa, { description, default, type })",
     ["keys.getName"] = "(kod) -> nazwa klawisza",
-    -- Iskra: gui
+    -- NexiOS: gui
     ["gui.notify"] = "(tekst [, \"info\"|\"ok\"|\"warn\"|\"error\"])  powiadomienie",
     ["gui.setTitle"] = "(tytul)  tytul okna",
     ["gui.getTitle"] = "() -> tytul",
@@ -227,7 +227,7 @@ local SIG = {
     ["gui.apps"] = "() -> { aplikacje }",
     ["gui.windows"] = "() -> { okna }",
     ["gui.graphics"] = "() -> bool  tryb pikselowy CraftOS-PC",
-    -- Iskra: ui
+    -- NexiOS: ui
     ["ui.write"] = "(x, y, tekst, kolor, tlo)",
     ["ui.fill"] = "(x, y, szer, wys, kolor)",
     ["ui.center"] = "(y, tekst, kolor, tlo [, x, szer])",
@@ -247,7 +247,7 @@ local SIG = {
     ["ui.list"] = "({ items, x, y, w, h, ... })",
     ["ui.formatSize"] = "(bajty) -> \"1.2 KB\"",
     ["ui.formatTime"] = "(sekundy) -> \"1:05\"",
-    -- Iskra: kernel
+    -- NexiOS: kernel
     ["kernel.spawn"] = "({ path|fn, name, args, user }) -> pid",
     ["kernel.kill"] = "(pid [, natychmiast])",
     ["kernel.list"] = "() -> { procesy }",

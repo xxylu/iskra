@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - jadro (kernel)
+  NexiOS - jadro (kernel)
 
   Jadro odpowiada za "backend" systemu:
     * procesy      - kazdy program to korutyna z wlasnym PID, nazwa, terminalem
@@ -1224,7 +1224,7 @@ local function panicScreen()
     t.setBackgroundColor(colors.white)
     t.setTextColor(colors.blue)
     t.setCursorPos(2, y)
-    t.write(" Iskra OS - blad krytyczny ")
+    t.write(" NexiOS - blad krytyczny ")
     t.setBackgroundColor(colors.blue)
     y = y + 2
     line(panicMsg, colors.yellow)
@@ -1263,7 +1263,7 @@ function kernel.boot(opts)
     exitMode = "exit"
     panicMsg, panicTrace = nil, nil
     installHooks()
-    log("info", "Iskra OS, jadro %s - start", kernel.version)
+    log("info", "NexiOS, jadro %s - start", kernel.version)
 
     kernel.spawn { fn = opts.init, name = "init", term = consoleTerm, critical = true, parent = 0, user = "root" }
 

@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - okno "Uruchom...", wersja tekstowa (komputery bez trybu
+  NexiOS - okno "Uruchom...", wersja tekstowa (komputery bez trybu
   graficznego; uruchamia ja system/run.lua): nazwa aplikacji (np. files,
   taskmgr) albo dowolne polecenie shella (np. "edit notatki.txt", "ls rom").
 ]]

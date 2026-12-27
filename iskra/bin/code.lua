@@ -1,7 +1,7 @@
--- Iskra OS - code: otwiera plik albo folder w edytorze Code
+-- NexiOS - code: otwiera plik albo folder w edytorze Code
 --   code [plik | folder]
 if not (iskra and iskra.gui) then
-    printError("Ten program dziala tylko w Iskra OS.")
+    printError("Ten program dziala tylko w NexiOS.")
     return
 end
 local path = ...

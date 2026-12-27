@@ -1,5 +1,5 @@
 --[[
-  Iskra OS - male okienka operacji na plikach (uzywane przez pulpit),
+  NexiOS - male okienka operacji na plikach (uzywane przez pulpit),
   wersja graficzna.
   Uzycie: fileops <akcja> <sciezka>
     newfile <folder>  - nowy plik (nazwa z rozszerzeniem, szybki wybor typu)
