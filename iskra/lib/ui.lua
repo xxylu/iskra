@@ -158,6 +158,32 @@ function ui.formatTime(sec)
     return ("%d:%02d:%02d"):format(math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60)
 end
 
+-- Czas trwania "mm:ss" (od godziny "h:mm:ss").
+function ui.formatClock(sec)
+    sec = math.floor(sec or 0)
+    if sec >= 3600 then return ui.formatTime(sec) end
+    return ("%02d:%02d"):format(math.floor(sec / 60), sec % 60)
+end
+
+-- Obciazenie CPU w procentach: "0.0", "3.4", "27".
+function ui.formatLoad(pct)
+    pct = pct or 0
+    if pct < 10 then return ("%.1f"):format(pct) end
+    return tostring(math.floor(pct + 0.5))
+end
+
+-- Czas obslugi zdarzenia: "0.12 ms", "3.4 ms", "18 ms" (compact: "0.12ms",
+-- powyzej 10 s - "12s"); "-" - brak danych.
+function ui.formatLatency(ms, compact)
+    if not ms then return "-" end
+    local u = compact and "ms" or " ms"
+    if ms < 0.01 then return (compact and "<.01" or "<0.01") .. u end
+    if ms < 1 then return ("%.2f"):format(ms) .. u end
+    if ms < 10 then return ("%.1f"):format(ms) .. u end
+    if compact and ms >= 10000 then return math.floor(ms / 1000) .. "s" end
+    return math.floor(ms + 0.5) .. u
+end
+
 -- ---------------------------------------------------------------------
 -- Rysowanie
 -- ---------------------------------------------------------------------
@@ -581,7 +607,12 @@ end
 function ui.dialog(spec)
     local th = ui.theme
     local tw, tht = term.getSize()
-    local buttons = spec.buttons or { "OK" }
+    -- napisy z polskimi literami (wspolne z wersja pikselowa) - bez ogonkow
+    local buttons = {}
+    for i, b in ipairs(spec.buttons or { "OK" }) do buttons[i] = ui.ascii(b) end
+    spec = setmetatable({
+        title = spec.title and ui.ascii(spec.title), text = spec.text and ui.ascii(spec.text),
+    }, { __index = spec })
     local btnW = 0
     for _, b in ipairs(buttons) do btnW = btnW + #b + 3 end
     local w = math.min(tw - 2, math.max(26, btnW + 5, #(spec.title or "") + 6))
@@ -723,6 +754,15 @@ end
 function ui.menu(x, y, items)
     local th = ui.theme
     local tw, tht = term.getSize()
+    local src = items
+    items = {}
+    for i, it in ipairs(src) do
+        if type(it) == "table" then
+            items[i] = setmetatable({ label = it.label and ui.ascii(it.label) }, { __index = it })
+        else
+            items[i] = ui.ascii(it)
+        end
+    end
     local w = 4
     for _, it in ipairs(items) do
         local label = type(it) == "table" and it.label or it

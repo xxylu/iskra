@@ -27,10 +27,11 @@ local floor, max, min = math.floor, math.max, math.min
 
 local A = papp.new()
 local field = pui.field { placeholder = "np. files, ls rom, ~/Pulpit" }
-local rows, sel, top, visible = {}, 1, 0, 1
-local follow = true                       -- przewin liste do zaznaczenia
-local blink, blinkTimer = true, nil
 local ROW, FY, MAX_ROWS = 15, 10, 12
+local rows = {}
+-- podpowiedzi (lib/papp.lua); Home / End zostaja dla pola tekstowego
+local list = A:list { rowH = ROW, homeEnd = false }
+local blink, blinkTimer = true, nil
 local HISTORY = fs.combine(gui.home(), ".iskra/run_history")
 local HIST_MAX = 20
 
@@ -125,7 +126,9 @@ end
 
 local function rebuild()
     local t = trim(field.text)
-    rows, sel, top, follow = {}, 1, 0, true
+    rows = {}
+    list:select(1)
+    list.top = 0
     local seen = {}
     local function add(r)
         if not r or #rows >= MAX_ROWS then return end
@@ -219,7 +222,7 @@ local function launch(r)
 end
 
 local function complete()
-    local r = rows[sel]
+    local r = rows[list.sel]
     if not r or r.cmd == field.text then return false end
     field:set(r.cmd)
     rebuild()
@@ -248,7 +251,7 @@ function A:draw()
     field:draw(self.kit, S, x0, FY, iw, self.focused, blink, TH.page)
     self.hb:add("field", x0, FY, iw, 16)
     local bx = x0 + fw - bw
-    if rows[sel] then
+    if rows[list.sel] then
         local fill = self.hover == "go" and pal:mix(TH.accent, TH.text, 0.18) or TH.accent
         S:rrect(bx, FY, bw, 16, 8, fill, pal, TH.page)
         S:symbol("arrowR", bx + 4, FY + 4, TH.accentText)
@@ -260,46 +263,17 @@ function A:draw()
 
     -- lista podpowiedzi na karcie
     local ly = FY + 16 + 7
-    local lh = H - ly - 8
-    if lh < ROW + 4 then return end
-    S:rrect(x0, ly, fw, lh, 6, TH.card, pal, TH.page)
-    visible = max(1, floor((lh - 4) / ROW))
-    if #rows == 0 then
-        local msg = trim(field.text) == "" and "Wpisz nazwę aplikacji, ścieżkę pliku albo polecenie shella."
-            or "Nic nie pasuje"
-        local lines = self.F:wrap(msg, fw - 24)
-        local ty = ly + floor((lh - #lines * 10) / 2) + 2
-        for i, l in ipairs(lines) do self:center(x0, fw, ty + (i - 1) * 10, l, TH.sub) end
-        return
-    end
-    if follow then
-        if sel > top + visible then top = sel - visible end
-        if sel <= top then top = sel - 1 end
-        follow = false
-    end
-    top = max(0, min(top, #rows - visible))
-    local more = #rows > visible
-    for i = top + 1, min(#rows, top + visible) do
+    local msg = trim(field.text) == "" and "Wpisz nazwę aplikacji, ścieżkę pliku albo polecenie shella."
+        or "Nic nie pasuje"
+    list:draw(x0, ly, fw, H - ly - 8, #rows, function(i, rx, ry, rw, on, fg, sub)
         local r = rows[i]
-        local ry = ly + 2 + (i - top - 1) * ROW
-        local on = i == sel
-        local rx, rw = x0 + 2, fw - 4 - (more and 5 or 0)
-        if on then
-            S:rrect(rx, ry, rw, ROW, 4, self.focused and TH.sel or TH.selDim, pal, TH.card)
-        elseif self.hover == "row:" .. i then
-            S:rrect(rx, ry, rw, ROW, 4, TH.hover, pal, TH.card)
-        end
-        local fg = on and (self.focused and TH.selText or TH.selDimText) or TH.text
-        local sub = on and (self.focused and TH.selSub or TH.selDimText) or TH.sub
         if r.kind == "cmd" and not r.known and not on then sub = TH.warn end
         local ic = iconFor(r)
         if ic then S:image(ic, rx + 6, ry + 1) end
         local dw = self:width(r.detail)
         self:text(rx + rw - 8 - dw, ry + 4, r.detail, sub)
         self:text(rx + 24, ry + 4, self:fit(r.label, rw - 24 - dw - 16), fg)
-        self.hb:add("row", rx, ry, rw, ROW, i, "row:" .. i)
-    end
-    self:scrollbar("scroll", x0 + fw - 6, ly + 3, lh - 6, #rows * ROW, visible * ROW, top * ROW)
+    end, msg)
 end
 
 -- ---------------------------------------------------------------------
@@ -311,16 +285,20 @@ local function resetBlink()
     blinkTimer = os.startTimer(0.5)
 end
 
-local function move(d)
-    if #rows == 0 then return end
-    sel = max(1, min(#rows, sel + d))
-    follow = true
-end
-
 rebuild()
 resetBlink()
 A:run(function(ev)
     local name = ev[1]
+    local r = list:event(ev)
+    if r == "click" or r == "activate" then
+        if ev[1] ~= "mouse_click" or ev[2] == 1 then
+            if launch(rows[list.sel]) then return "quit" end
+        end
+        return true
+    elseif r then
+        if name == "key" then resetBlink() end
+        return true
+    end
     if name == "timer" and ev[2] == blinkTimer then
         blink = not blink
         blinkTimer = os.startTimer(0.5)
@@ -334,14 +312,11 @@ A:run(function(ev)
         end
     elseif name == "key" then
         local k = ev[2]
-        if k == (keys.escape or 1) then return "quit" end   -- Esc (kod 1 jak w LWJGL)
-        if k == keys.up then move(-1)
-        elseif k == keys.down then move(1)
-        elseif k == keys.pageUp then move(-visible)
-        elseif k == keys.pageDown then move(visible)
-        elseif k == keys.tab then complete()
+        if k == papp.ESC then return "quit" end   -- Esc (kod 1 jak w LWJGL)
+        if k == keys.tab then
+            complete()
         elseif k == keys.enter or k == keys.numPadEnter then
-            if launch(rows[sel]) then return "quit" end
+            if launch(rows[list.sel]) then return "quit" end   -- pusta lista
         else
             local before = field.text
             if not field:event("key", k) then return nil end
@@ -356,16 +331,8 @@ A:run(function(ev)
             field:click(A.F, ev[3])
             resetBlink()
         elseif z.id == "go" then
-            if launch(rows[sel]) then return "quit" end
-        elseif z.id == "row" then
-            sel = z.data
-            if ev[2] == 1 and launch(rows[sel]) then return "quit" end
-        elseif z.id == "scroll" then
-            top = floor(A:scrollTo(z, ev[4]) / ROW + 0.5)
+            if launch(rows[list.sel]) then return "quit" end
         end
-        return true
-    elseif name == "mouse_scroll" then
-        top = max(0, min(top + ev[2], #rows - visible))
         return true
     end
 end)

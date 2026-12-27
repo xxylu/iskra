@@ -125,6 +125,7 @@ function papp.new(opts)
         render = function() A:render() end,
         present = function() A:present() end,
         onEvent = function(ev) return A:modalEvent(ev) end,
+        onResize = function() A:resized() end,
     }
     A:applyTheme()
     return A
@@ -149,6 +150,14 @@ function App:applyTheme()
 end
 
 function App:dark() return self.themeName == "dark" end
+
+-- Nowy rozmiar okna (term_resize) - takze gdy otwarty jest dialog.
+function App:resized()
+    local w, h = self.term.getSize(true)
+    self.S:resize(w, h, self.TH.page)
+    self.W, self.H = w, h
+    if self.onResize then self:onResize(w, h) end
+end
 
 -- ---------------------------------------------------------------------
 -- Rysowanie
@@ -234,6 +243,9 @@ function App:confirm(title, text, yes, no, danger) return self.kit:confirm(self.
 function App:prompt(title, text, default, mask) return self.kit:prompt(self.ctx, title, text, default, mask) end
 function App:dialog(spec) return self.kit:dialog(self.ctx, spec) end
 
+-- Komunikat bledu bez "plik:linia: " na poczatku.
+function papp.errmsg(err) return (tostring(err):gsub("^.-:%d+: ", "")) end
+
 -- Wykonuje fn jako root (okno z haslem roota). Zwraca true i wyniki fn albo nil.
 function App:asRoot(reason, fn, ...)
     local fargs = table.pack(...)
@@ -251,7 +263,7 @@ function App:asRoot(reason, fn, ...)
         end
     end
     if not res[1] then
-        self:say((tostring(res[2]):gsub("^.-:%d+: ", "")), "error")
+        self:say(papp.errmsg(res[2]), "error")
         return nil
     end
     if not res[2] then
@@ -587,9 +599,7 @@ function App:handle(ev)
         self:applyTheme()
         return true, false
     elseif name == "term_resize" then
-        local w, h = self.term.getSize(true)
-        self.S:resize(w, h, self.TH.page)
-        self.W, self.H = w, h
+        self:resized()
         return true, false
     elseif name == "timer" and ev[2] == self.messageTimer then
         self.message, self.messageTimer = nil, nil
@@ -620,6 +630,235 @@ function App:run(onEvent)
             if dirty or r then self:refresh() end
         end
     end
+end
+
+-- ---------------------------------------------------------------------
+-- Lista na karcie (Uruchom, Otworz za pomoca): wiersze stalej wysokosci,
+-- zaznaczenie w kolorze akcentu, podswietlenie pod kursorem, pasek
+-- przewijania (klikniecie i przeciaganie), kolko myszy i klawisze.
+-- ---------------------------------------------------------------------
+local List = {}
+List.__index = List
+
+-- Kolory tekstu wiersza: zaznaczony (aktywne / nieaktywne okno) albo zwykly.
+function App:rowColors(on)
+    local TH = self.TH
+    if not on then return TH.text, TH.sub end
+    if self.focused then return TH.selText, TH.selSub end
+    return TH.selDimText, TH.selDimText
+end
+
+--[[ spec: id (strefy wierszy, domyslnie "row"), rowH (16), homeEnd (false -
+     Home / End zostaja dla pola tekstowego). Pola: sel, top, visible, n. ]]
+function App:list(spec)
+    spec = spec or {}
+    return setmetatable({
+        app = self, id = spec.id or "row", rowH = spec.rowH or 16, homeEnd = spec.homeEnd ~= false,
+        sel = 1, top = 0, visible = 1, n = 0, follow = true,
+    }, List)
+end
+
+function List:move(d)
+    if self.n == 0 then return end
+    self.sel = max(1, min(self.n, self.sel + d))
+    self.follow = true
+end
+
+function List:select(i)
+    self.sel, self.follow = i or 1, true
+end
+
+--[[ Karta z lista n wierszy w (x, y, w, h). row(i, rx, ry, rw, on, fg, sub)
+     rysuje tresc wiersza. Bez wierszy - tekst empty na srodku. ]]
+function List:draw(x, y, w, h, n, row, empty)
+    local A = self.app
+    local S, TH, pal, RH = A.S, A.TH, A.pal, self.rowH
+    self.n = n
+    if h < RH + 4 then return false end
+    S:rrect(x, y, w, h, 6, TH.card, pal, TH.page)
+    self.visible = max(1, floor((h - 4) / RH))
+    if n == 0 then
+        local lines = A.F:wrap(empty or "", w - 24)
+        local ty = y + floor((h - #lines * 10) / 2) + 2
+        for i, l in ipairs(lines) do A:center(x, w, ty + (i - 1) * 10, l, TH.sub) end
+        return true
+    end
+    if self.sel > n then self.sel = n end
+    if self.follow then
+        if self.sel > self.top + self.visible then self.top = self.sel - self.visible end
+        if self.sel <= self.top then self.top = self.sel - 1 end
+        self.follow = false
+    end
+    self.top = max(0, min(self.top, n - self.visible))
+    local rx, rw = x + 2, w - 4 - (n > self.visible and 5 or 0)
+    for i = self.top + 1, min(n, self.top + self.visible) do
+        local ry = y + 2 + (i - self.top - 1) * RH
+        local on, key = i == self.sel, self.id .. ":" .. i
+        if on then
+            S:rrect(rx, ry, rw, RH, 4, A.focused and TH.sel or TH.selDim, pal, TH.card)
+        elseif A.hover == key then
+            S:rrect(rx, ry, rw, RH, 4, TH.hover, pal, TH.card)
+        end
+        local fg, sub = A:rowColors(on)
+        row(i, rx, ry, rw, on, fg, sub)
+        A.hb:add(self.id, rx, ry, rw, RH, i, key)
+    end
+    A:scrollbar(self.id .. ":scroll", x + w - 6, y + 3, h - 6, n * RH, self.visible * RH, self.top * RH)
+    return true
+end
+
+--[[ Zdarzenie: nil (nie dla listy), true (zmiana - przerysuj), "click"
+     (klikniety wiersz list.sel), "activate" (Enter albo podwojne klikniecie). ]]
+function List:event(ev)
+    local name, A = ev[1], self.app
+    if name == "mouse_click" then
+        local z = A.hb:test(ev[3], ev[4])
+        if not z then return nil end
+        if z.id == self.id then
+            self.sel = z.data
+            if A:double(self.id .. ":" .. z.data) then return "activate" end
+            return "click"
+        elseif z.id == self.id .. ":scroll" then
+            self.drag = z
+            self.top = floor(A:scrollTo(z, ev[4]) / self.rowH + 0.5)
+            return true
+        end
+    elseif name == "mouse_drag" and self.drag then
+        self.top = floor(A:scrollTo(self.drag, ev[4]) / self.rowH + 0.5)
+        return true
+    elseif name == "mouse_up" and self.drag then
+        self.drag = nil
+        return true
+    elseif name == "mouse_scroll" then
+        self.top = max(0, min(self.top + ev[2], self.n - self.visible))
+        return true
+    elseif name == "key" then
+        local k = ev[2]
+        if k == keys.up then self:move(-1)
+        elseif k == keys.down then self:move(1)
+        elseif k == keys.pageUp then self:move(-self.visible)
+        elseif k == keys.pageDown then self:move(self.visible)
+        elseif self.homeEnd and k == keys.home then self:move(-self.n)
+        elseif self.homeEnd and k == keys["end"] then self:move(self.n)
+        elseif (k == keys.enter or k == keys.numPadEnter) and self.n > 0 then return "activate"
+        else return nil end
+        return true
+    end
+    return nil
+end
+
+-- ---------------------------------------------------------------------
+-- Dokument (Edytor, Paint): tytul okna, zapis (jako root, gdy brak
+-- uprawnien), "Zapisac zmiany?", wybor pliku do otwarcia.
+-- ---------------------------------------------------------------------
+local Doc = {}
+Doc.__index = Doc
+
+--[[ spec: app (poczatek tytulu okna, np. "Edytor"), noun ("Dokument"),
+     file (tekst pytania o sciezke), default() - sciezka nowego pliku,
+     ext (wymuszane rozszerzenie, np. "nfp"), binary (zapis bajtow),
+     data() - zawartosc do zapisu, newText (pytanie o nowy plik).
+     Dokument ma pola path i dirty (aplikacja dodaje wlasne). ]]
+function App:document(spec)
+    return setmetatable({ app = self, spec = spec, path = nil, dirty = false }, Doc)
+end
+
+function Doc:name() return self.path and fs.getName(self.path) or "Bez tytułu" end
+
+-- Tytul okna (ASCII): "Edytor - notatki.txt *".
+function Doc:updateTitle()
+    local t = self.spec.app .. " - " .. pui.ascii(self:name()) .. (self.dirty and " *" or "")
+    if t ~= self.lastTitle then
+        gui.setTitle(t)
+        self.lastTitle = t
+    end
+end
+
+-- Sciezka od uzytkownika (wzgledna - od katalogu domowego) albo nil.
+function Doc:askPath(title, default)
+    local p = self.app:prompt(title, self.spec.file or "Ścieżka do pliku:", default)
+    if not p or p == "" then return nil end
+    if p:sub(1, 1) ~= "/" then p = "/" .. fs.combine(gui.home(), p) end
+    return p
+end
+
+local function writeDoc(path, data, binary)
+    local h, err = fs.open(path, binary and "wb" or "w")
+    if not h then error(err or ("Nie można zapisać " .. path), 0) end
+    h.write(data)
+    h.close()
+end
+
+function Doc:saveAs(path)
+    local A, data, binary = self.app, self.spec.data(), self.spec.binary
+    local ok, err = pcall(writeDoc, path, data, binary)
+    if not ok then
+        err = papp.errmsg(err)
+        if err:find("Access denied", 1, true) or err:find("Brak uprawnien", 1, true) then
+            if not A:asRoot("Zapis w " .. path .. " wymaga hasła roota.", writeDoc, path, data, binary) then return false end
+        else
+            A:alert("Zapisz", err)
+            return false
+        end
+    end
+    self.path, self.dirty = path, false
+    A:say("Zapisano " .. fs.getName(path))
+    return true
+end
+
+-- Zapisz (as - "Zapisz jako"). false, gdy anulowano albo blad.
+function Doc:save(as)
+    local A, path = self.app, self.path
+    if as or not path then
+        path = self:askPath(as and "Zapisz jako" or "Zapisz", self.path or self.spec.default())
+        if not path then return false end
+        local ext = self.spec.ext
+        if ext and not path:lower():match("%." .. ext .. "$") then path = path .. "." .. ext end
+        if fs.isDir(path) then
+            A:alert("Zapisz", path .. " to folder.")
+            return false
+        end
+        if path ~= self.path and fs.exists(path) and not A:confirm("Zapisz",
+            "Plik " .. fs.getName(path) .. " już istnieje. Zastąpić go?", "Zastąp", "Anuluj", true) then
+            return false
+        end
+    end
+    return self:saveAs(path)
+end
+
+-- Niezapisane zmiany: zapisac? false, gdy anulowano.
+function Doc:confirmDiscard()
+    if not self.dirty then return true end
+    local r = self.app:dialog {
+        title = "Zapisać zmiany?",
+        text = self.spec.noun .. " " .. self:name() .. " ma niezapisane zmiany. Jeśli go nie zapiszesz, zostaną utracone.",
+        buttons = { "Zapisz", "Nie zapisuj", "Anuluj" },
+    }
+    if r == 1 then return self:save() end
+    return r == 2
+end
+
+--[[ "Otworz": po "Zapisac zmiany?" pyta o plik (od folderu dir). Zwraca
+     sciezke i true (plik istnieje), sciezke i false (nowy plik, po
+     potwierdzeniu) albo nil (anulowano). ]]
+function Doc:ask(dir)
+    if not self:confirmDiscard() then return nil end
+    local A = self.app
+    dir = fs.combine(dir or "", "")
+    local p = self:askPath("Otwórz", dir == "" and "/" or ("/" .. dir .. "/"))
+    if not p then return nil end
+    if fs.isDir(p) then
+        A:alert("Otwórz", p .. " to folder.")
+        return nil
+    end
+    if not fs.exists(p) then
+        if not A:confirm("Otwórz", "Plik " .. p .. " nie istnieje. " .. (self.spec.newText or "Utworzyć nowy?"),
+            "Utwórz", "Anuluj") then
+            return nil
+        end
+        return p, false
+    end
+    return p, true
 end
 
 return papp

@@ -32,7 +32,14 @@ local TBH, STH, FBH, LH, PAD = 24, 16, 22, 11, 10
 -- ---------------------------------------------------------------------
 -- Dokument
 -- ---------------------------------------------------------------------
-local doc = { path = nil, lines = { "" }, dirty = false, crlf = false }
+-- tytul okna, zapis, "Zapisac zmiany?", Otworz - wspolne z Paintem (lib/papp.lua)
+local doc
+doc = A:document {
+    app = "Edytor", noun = "Dokument", binary = true,
+    default = function() return "/" .. fs.combine(gui.home(), "notatki.txt") end,
+    data = function() return table.concat(doc.lines, doc.crlf and "\r\n" or "\n") end,
+}
+doc.lines, doc.crlf = { "" }, false
 local cur = { l = 1, c = 0 }       -- kursor: linia i bajt w linii (0 = przed pierwszym znakiem)
 local anchor = nil                 -- poczatek zaznaczenia (albo nil)
 local wantX = nil                  -- zapamietana kolumna (piksele) dla strzalek gora/dol
@@ -45,18 +52,8 @@ local blink, blinkTimer = true, nil
 local area = { x = 0, y = 0, w = 0, h = 0 }
 local words = nil
 
-local function short(err) return (tostring(err):gsub("^.-:%d+: ", "")) end
-
-local function docName() return doc.path and fs.getName(doc.path) or "Bez tytułu" end
-
-local lastTitle = nil
-local function updateTitle()
-    local t = "Edytor - " .. pui.ascii(docName()) .. (doc.dirty and " *" or "")
-    if t ~= lastTitle then
-        gui.setTitle(t)
-        lastTitle = t
-    end
-end
+local function docName() return doc:name() end
+local function updateTitle() doc:updateTitle() end
 
 -- znaki Latin-1 z klawiatury CC (jeden bajt >= 0x80) -> UTF-8
 local function toUtf8(s)
@@ -92,12 +89,6 @@ local function loadFile(path)
     return true
 end
 
-local function writeFile(path, data)
-    local h, err = fs.open(path, "wb")
-    if not h then error(err or ("Nie można zapisać " .. path), 0) end
-    h.write(data)
-    h.close()
-end
 
 -- ---------------------------------------------------------------------
 -- Uklad: zawijanie linii do szerokosci obszaru
@@ -370,58 +361,8 @@ end
 -- ---------------------------------------------------------------------
 -- Pliki
 -- ---------------------------------------------------------------------
-local function saveAs(path)
-    local data = table.concat(doc.lines, doc.crlf and "\r\n" or "\n")
-    local ok, err = pcall(writeFile, path, data)
-    if not ok then
-        err = short(err)
-        if err:find("Access denied", 1, true) or err:find("Brak uprawnien", 1, true) then
-            if not A:asRoot("Zapis w " .. path .. " wymaga hasła roota.", writeFile, path, data) then return false end
-        else
-            A:alert("Zapisz", err)
-            return false
-        end
-    end
-    doc.path = path
-    doc.dirty = false
-    A:say("Zapisano " .. fs.getName(path))
-    return true
-end
-
-local function askPath(title, default)
-    local p = A:prompt(title, "Ścieżka do pliku:", default)
-    if not p or p == "" then return nil end
-    if p:sub(1, 1) ~= "/" then p = "/" .. fs.combine(gui.home(), p) end
-    return p
-end
-
-local function save(as)
-    local path = doc.path
-    if as or not path then
-        path = askPath(as and "Zapisz jako" or "Zapisz", doc.path or ("/" .. fs.combine(gui.home(), "notatki.txt")))
-        if not path then return false end
-        if fs.isDir(path) then
-            A:alert("Zapisz", path .. " to folder.")
-            return false
-        end
-        if path ~= doc.path and fs.exists(path) and not A:confirm("Zapisz", "Plik " .. fs.getName(path) .. " już istnieje. Zastąpić go?", "Zastąp", "Anuluj", true) then
-            return false
-        end
-    end
-    return saveAs(path)
-end
-
--- Niezapisane zmiany: zapisac? Zwraca false, gdy anulowano.
-local function confirmDiscard()
-    if not doc.dirty then return true end
-    local r = A:dialog {
-        title = "Zapisać zmiany?",
-        text = "Dokument " .. docName() .. " ma niezapisane zmiany. Jeśli go nie zapiszesz, zostaną utracone.",
-        buttons = { "Zapisz", "Nie zapisuj", "Anuluj" },
-    }
-    if r == 1 then return save() end
-    return r == 2
-end
+local function save(as) return doc:save(as) end
+local function confirmDiscard() return doc:confirmDiscard() end
 
 local function newDoc()
     if not confirmDiscard() then return end
@@ -432,13 +373,9 @@ local function newDoc()
 end
 
 local function openDoc()
-    if not confirmDiscard() then return end
-    local dir = doc.path and fs.getDir(doc.path) or fs.combine(gui.home(), "")
-    local p = askPath("Otwórz", "/" .. fs.combine(dir, "") .. "/")
+    local p, exists = doc:ask(doc.path and fs.getDir(doc.path) or gui.home())
     if not p then return end
-    if fs.isDir(p) then return A:alert("Otwórz", p .. " to folder.") end
-    if not fs.exists(p) then
-        if not A:confirm("Otwórz", "Plik " .. p .. " nie istnieje. Utworzyć nowy?", "Utwórz", "Anuluj") then return end
+    if not exists then
         doc.path, doc.lines, doc.dirty = p, { "" }, false
         cur.l, cur.c, anchor, scroll = 1, 0, nil, 0
         invalidate()

@@ -554,6 +554,17 @@ local function cornerCov(r)
     cornerCache[r] = t
     return t
 end
+-- (tez dla programow skladajacych wlasne ksztalty: menu pulpitu, logowanie)
+pui.cornerCov = cornerCov
+
+-- Kolor awatara konta (ten sam na ekranie logowania, w menu Start i w Ustawieniach).
+pui.AVATARS = { 0x0A84FF, 0xBF5AF2, 0x32ADE6, 0x30D158, 0xFF9F0A, 0xFF453A, 0xFF375F, 0xAC8E68 }
+function pui.avatarHex(name)
+    local n = 0
+    name = tostring(name or "")
+    for i = 1, #name do n = n + name:byte(i) end
+    return pui.AVATARS[n % #pui.AVATARS + 1]
+end
 
 --[[ Prostokat z zaokraglonymi rogami (promien r). c - kolor albo lista
      kolorow kolejnych wierszy (gradient). pal - wygladzanie rogow
@@ -1255,14 +1266,17 @@ end
 --[[ Okno dialogowe na srodku (tlo przyciemnione). spec: title, text,
      buttons (lista etykiet, pierwszy - glowny), input (pole tekstowe),
      mask (haslo), default, danger (glowny przycisk czerwony),
-     keys ({ [klawisz] = indeks }). Zwraca indeks przycisku (albo nil)
-     i wpisany tekst. ]]
+     keys ({ [klawisz] = indeks }), timeout (s; po nim wynik
+     timeoutButton, domyslnie ostatni przycisk) i tick(zostalo) - nowy
+     tekst co sekunde. Zwraca indeks przycisku (albo nil) i wpisany tekst.
+     app.onResize() (jesli jest) - po zmianie rozmiaru okna. ]]
 function Kit:dialog(app, spec)
     local th, F, pal = self.th, self.F, self.pal
     local S = app.S
     local buttons = spec.buttons or { "OK" }
     local field = spec.input and pui.field { text = spec.default, mask = spec.mask } or nil
     local hover, blink, timer = nil, true, nil
+    local left, tick = spec.timeout, nil
     local dimMap = {}
     local base, geo
 
@@ -1323,13 +1337,16 @@ function Kit:dialog(app, spec)
 
     local function finish(i)
         if timer then os.cancelTimer(timer) end
+        if tick then os.cancelTimer(tick) end
         app.render()
         app.present()
         return i, field and field.text or nil
     end
 
+    if left and spec.tick then spec.text = spec.tick(left) end
     layout()
     if field then timer = os.startTimer(0.5) end
+    if left then tick = os.startTimer(1) end
     draw()
     while true do
         local ev = { os.pullEvent() }
@@ -1352,6 +1369,15 @@ function Kit:dialog(app, spec)
             blink = not blink
             timer = os.startTimer(0.5)
             draw()
+        elseif name == "timer" and ev[2] == tick then
+            left = left - 1
+            if left <= 0 then return finish(spec.timeoutButton or #buttons) end
+            tick = os.startTimer(1)
+            if spec.tick then
+                spec.text = spec.tick(left)
+                layout()
+            end
+            draw()
         elseif name == "key" and not field then
             if ev[2] == keys.enter or ev[2] == keys.numPadEnter then return finish(1) end
             if spec.keys and spec.keys[ev[2]] then return finish(spec.keys[ev[2]]) end
@@ -1364,6 +1390,8 @@ function Kit:dialog(app, spec)
                 draw()
             end
         elseif name == "term_resize" then
+            if app.onResize then app.onResize() end
+            dimMap = {}
             layout()
             draw()
         elseif app.onEvent and app.onEvent(ev) then

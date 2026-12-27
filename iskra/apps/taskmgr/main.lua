@@ -48,27 +48,8 @@ local function fmtCpu(ms)
     return ui.formatTime(ms / 1000)
 end
 
--- Obciazenie w procentach: "0.0", "3.4", "27".
-local function fmtLoad(pct)
-    pct = pct or 0
-    if pct < 10 then return ("%.1f"):format(pct) end
-    return tostring(floor(pct + 0.5))
-end
-
--- Czas obslugi zdarzenia: "0.12 ms", "3.4 ms", "18 ms"; "-" - brak zdarzen.
-local function fmtLat(ms)
-    if not ms then return "-" end
-    if ms < 0.01 then return "<0.01 ms" end
-    if ms < 1 then return ("%.2f ms"):format(ms) end
-    if ms < 10 then return ("%.1f ms"):format(ms) end
-    return floor(ms + 0.5) .. " ms"
-end
-
-local function fmtClock(sec)
-    sec = floor(sec or 0)
-    if sec >= 3600 then return ui.formatTime(sec) end
-    return ("%02d:%02d"):format(floor(sec / 60), sec % 60)
-end
+-- obciazenie "3.4", opoznienie "0.12 ms", czas "02:15" (lib/ui.lua)
+local fmtLoad, fmtLat, fmtClock = ui.formatLoad, ui.formatLatency, ui.formatClock
 
 local function kindOf(p)
     if p.critical then return "system" end

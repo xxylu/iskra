@@ -53,8 +53,6 @@ local SPEC = {
     },
 }
 -- kolory awatarow (jak na ekranie logowania)
-local AVATAR = { 0x0A84FF, 0xBF5AF2, 0x32ADE6, 0x30D158, 0xFF9F0A, 0xFF453A, 0xFF375F, 0xAC8E68 }
-M.AVATAR = AVATAR
 
 local C, CK = nil, nil
 
@@ -79,11 +77,7 @@ function M.setup(c)
     ctx, pui, F, pal = c, c.pui, c.font, c.pal
 end
 
-function M.avatarHex(name)
-    local n = 0
-    for i = 1, #name do n = n + byte(name, i) end
-    return AVATAR[n % #AVATAR + 1]
-end
+function M.avatarHex(name) return pui.avatarHex(name) end
 
 local function clamp(v, lo, hi)
     if hi < lo then return lo end
@@ -96,35 +90,13 @@ end
 local R = 7                          -- promien rogow panelu
 local ML, MR, MT, MB = 5, 5, 3, 8    -- margines powierzchni na cien
 
-local cornerCache = {}
-local function cornerCov(r)
-    local t = cornerCache[r]
-    if t then return t end
-    t = {}
-    for j = 0, r - 1 do
-        local row = {}
-        for i = 0, r - 1 do
-            local n = 0
-            for sy = 0, 3 do
-                for sx = 0, 3 do
-                    local dx, dy = r - (i + (sx + 0.5) / 4), r - (j + (sy + 0.5) / 4)
-                    if dx * dx + dy * dy <= r * r then n = n + 1 end
-                end
-            end
-            row[i] = n
-        end
-        t[j] = row
-    end
-    cornerCache[r] = t
-    return t
-end
 
 -- P.cov[k] - pokrycie piksela panelem (1-16, brak = poza panelem),
 -- P.shd[k] - sila cienia (0-1) pod pikselem.
 local function shape(P, shadow)
     local sw, sh, w, h = P.sw, P.sh, P.w, P.h
     local cov, shd = {}, {}
-    local cc = cornerCov(R)
+    local cc = pui.cornerCov(R)
     local BLUR = 6
     local hw, hh = w / 2, h / 2
     for j = 0, sh - 1 do

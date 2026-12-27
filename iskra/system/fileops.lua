@@ -22,18 +22,9 @@ end
 local action, target = args[1], fs.combine(args[2] or "", "")
 local A = papp.new()
 
-local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
-
--- Blad nazwy pliku albo nil.
-local function badName(name)
-    if name == "" then return "Nazwa nie może być pusta." end
-    if name == "." or name == ".." or name:find("[/\\:%*%?\"<>|]") then
-        return "Nazwa nie może zawierać znaków / \\ : * ? \" < > |"
-    end
-    if #name > 60 then return "Nazwa jest za długa." end
-end
-
-local function short(err) return (tostring(err):gsub("^.-:%d+: ", "")) end
+-- tekst, nazwy plikow, komunikaty bledow (lib/util.lua)
+local util = dofile(fs.combine(iskra.root, "lib/util.lua"))
+local trim, badName, short, splitExt = util.trim, util.badName, util.errmsg, util.splitExt
 
 -- Nazwa folderu do tekstu ("Pulpit", "/" dla korzenia).
 local function place(path)
@@ -52,11 +43,6 @@ end
 -- ---------------------------------------------------------------------
 local EXTS = { "txt", "lua", "nfp", "md" }
 
-local function splitExt(name)
-    local base, ext = name:match("^(.+)%.([%w_]+)$")
-    if base then return base, ext:lower() end
-    return name, ""
-end
 
 local function newFile()
     local chips = {}

@@ -16,18 +16,14 @@ local action, target = ...
 local th = ui.theme
 target = fs.combine(target or "", "")
 
+local util = dofile(fs.combine(iskra.root, "lib/util.lua"))
+local short = util.errmsg
+
 -- Czy nazwa pliku jest poprawna (bez ukosnikow i znakow specjalnych)?
 local function checkName(name)
-    if name == nil or name:match("^%s*$") then return false, "Nazwa nie moze byc pusta" end
-    if name == "." or name == ".." or name:find("[/\\:%*%?\"<>|]") then
-        return false, "Nazwa nie moze zawierac znakow / \\ : * ? \" < > |"
-    end
-    if #name > 60 then return false, "Nazwa jest za dluga" end
+    local e = util.badName(name)
+    if e then return false, ui.ascii((e:gsub("%.$", ""))) end
     return true
-end
-
-local function short(err)
-    return (tostring(err):gsub("^.-:%d+: ", ""))
 end
 
 local function background()

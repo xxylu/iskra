@@ -159,28 +159,7 @@ end
 -- ---------------------------------------------------------------------
 -- Rysowanie
 -- ---------------------------------------------------------------------
-local cornerCache = {}
-local function cornerCov(r)
-    local t = cornerCache[r]
-    if t then return t end
-    t = {}
-    for j = 0, r - 1 do
-        local row = {}
-        for i = 0, r - 1 do
-            local n = 0
-            for sy = 0, 3 do
-                for sx = 0, 3 do
-                    local dx, dy = r - (i + (sx + 0.5) / 4), r - (j + (sy + 0.5) / 4)
-                    if dx * dx + dy * dy <= r * r then n = n + 1 end
-                end
-            end
-            row[i] = n
-        end
-        t[j] = row
-    end
-    cornerCache[r] = t
-    return t
-end
+local cornerCov = pui.cornerCov -- pokrycie pikseli zaokraglonego rogu
 
 -- Polprzezroczysty prostokat z zaokraglonymi rogami: piksele tapety pod
 -- spodem w wersji map (brzeg rogu - amap). r = h/2 -> pigulka / kolo.
@@ -399,13 +378,7 @@ end
 local DAYS = { "niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota" }
 local MONTHS = { "stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia",
     "września", "października", "listopada", "grudnia" }
-local AVATAR = { 0x0A84FF, 0xBF5AF2, 0x32ADE6, 0x30D158, 0xFF9F0A, 0xFF453A, 0xFF375F, 0xAC8E68 }
-
-local function avatarColor(name)
-    local n = 0
-    for i = 1, #name do n = n + byte(name, i) end
-    return pal:color(AVATAR[n % #AVATAR + 1])
-end
+local function avatarColor(name) return pal:color(pui.avatarHex(name)) end
 
 local function avatar(x, y, d, name)
     -- cien pod kolem, kolo, inicjal

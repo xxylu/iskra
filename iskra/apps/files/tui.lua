@@ -12,6 +12,10 @@
 ]]
 
 local args = { ... }
+local ENV = _ENV or getfenv(1)
+local fileacts = assert(loadfile(fs.combine(iskra.root, "lib/fileacts.lua"), nil, ENV))()
+local util = fileacts.util
+local ext = fileacts.ext
 local home = gui.home()
 local cwd = fs.combine(args[1] or home, "")
 if not fs.isDir(cwd) then cwd = fs.combine(home, "") end
@@ -21,20 +25,6 @@ local hb = ui.hitbox()
 local lastClick = { index = nil, time = 0 }
 local W, H = term.getSize()
 local th = ui.theme
-
-local function quote(s) return '"' .. s .. '"' end
-
-local function ext(name)
-    local e = name:match("^.+%.([%w_]+)$")
-    return e and e:lower() or ""
-end
-
-local function hasApp(id)
-    for _, a in ipairs(gui.apps()) do
-        if a.id == id then return true end
-    end
-    return false
-end
 
 local function iconColor(e)
     if e.up then return colors.lightGray end
@@ -75,32 +65,7 @@ local list = ui.list {
 -- Dane
 -- ---------------------------------------------------------------------
 local function load(selectName)
-    -- zajetosc dysku na pasku stanu - swieza po kopiowaniu, usuwaniu itp.
-    if kernel and kernel.disk then kernel.disk(true) end
-    local ok, names = pcall(fs.list, cwd)
-    if not ok then
-        cwd = fs.getDir(cwd)
-        if cwd == ".." then cwd = "" end
-        return load()
-    end
-    entries = {}
-    for _, name in ipairs(names) do
-        if showHidden or name:sub(1, 1) ~= "." then
-            local path = fs.combine(cwd, name)
-            local isDir = fs.isDir(path)
-            entries[#entries + 1] = {
-                name = name, path = path, dir = isDir,
-                size = isDir and 0 or fs.getSize(path),
-                ro = fs.isReadOnly(path),
-                rom = fs.getDrive(path) == "rom",
-                drive = isDir and fs.isDriveRoot and fs.isDriveRoot(path),
-            }
-        end
-    end
-    table.sort(entries, function(a, b)
-        if a.dir ~= b.dir then return a.dir end
-        return a.name:lower() < b.name:lower()
-    end)
+    entries, cwd = fileacts.list(cwd, showHidden)
     if cwd ~= "" then
         table.insert(entries, 1, { name = "..", path = fs.getDir(cwd), dir = true, up = true })
     end
@@ -131,125 +96,28 @@ end
 -- ---------------------------------------------------------------------
 -- Akcje
 -- ---------------------------------------------------------------------
-local function short(err) return (tostring(err):gsub("^.-:%d+: ", "")) end
-
--- Wykonuje operacje; przy braku uprawnien proponuje powtorzenie jako root.
-local function try(title, fn, ...)
-    local ok, err = pcall(fn, ...)
-    if ok then return true end
-    err = short(err)
-    if err:find("Access denied", 1, true) or err:find("Brak uprawnien", 1, true) then
-        if ui.confirm(title, "Brak uprawnien: " .. err .. ". Sprobowac jako root?", "Jako root", "Anuluj") then
-            local args = table.pack(...)
-            local res, done, serr = pcall(gui.sudo, "Operacja wymaga hasla roota.", fn, table.unpack(args, 1, args.n))
-            if res and done then return true end
-            if not res then
-                ui.alert(title, short(done))
-            elseif serr ~= "Anulowano" then
-                ui.alert(title, tostring(serr))
-            end
-            return false
+-- Okna dialogowe, komunikaty i katalog dla wspolnych akcji (lib/fileacts.lua).
+-- Dialogi z lib/ui.lua i powiadomienia same zamieniaja polskie litery na ASCII.
+local act = fileacts.new {
+    prompt = function(title, text, default) return ui.prompt(title, text, default) end,
+    alert = function(title, text) return ui.alert(title, text) end,
+    confirm = function(title, text, yes, no) return ui.confirm(title, text, yes, no) end,
+    say = function(text, level) gui.notify(text, level or "ok") end,
+    asRoot = function(title, reason, fn, ...)
+        local res, done, err = pcall(gui.sudo, reason, fn, ...)
+        if res and done then return true end
+        if not res then
+            ui.alert(title, util.errmsg(done))
+        elseif err ~= "Anulowano" then
+            ui.alert(title, tostring(err))
         end
         return false
-    end
-    ui.alert(title, err)
-    return false
-end
-
-local function run(e) gui.run(quote("/" .. e.path), true) end
-local function edit(e)
-    if hasApp("code") then
-        gui.open("code", "/" .. e.path)
-    elseif hasApp("editor") then
-        gui.open("editor", "/" .. e.path)
-    else
-        gui.run("edit " .. quote("/" .. e.path))
-    end
-end
-
-local function open(e)
-    if not e then return end
-    if e.dir then
-        if e.up then goUp() else cd(e.path) end
-        return
-    end
-    gui.openFile("/" .. e.path)
-end
-
-local function writable(dir)
-    if fs.isReadOnly(dir) then
-        ui.alert("Pliki", "Nie masz prawa zapisu w /" .. dir .. ".")
-        return false
-    end
-    return true
-end
-
-local function newFile()
-    if not writable(cwd) then return end
-    local name = ui.prompt("Nowy plik", "Nazwa pliku (z rozszerzeniem):", "nowy.txt")
-    if not name or name == "" then return end
-    local path = fs.combine(cwd, name)
-    if fs.exists(path) then return ui.alert("Nowy plik", "Taki plik juz istnieje.") end
-    if try("Nowy plik", function()
-        local h, err = fs.open(path, "w")
-        if not h then error(err or "Nie mozna utworzyc pliku", 0) end
-        h.close()
-    end) then
-        load(fs.getName(path))
-        edit({ path = path })
-    end
-end
-
-local function newFolder()
-    if not writable(cwd) then return end
-    local name = ui.prompt("Nowy folder", "Nazwa folderu:", "nowy folder")
-    if not name or name == "" then return end
-    local path = fs.combine(cwd, name)
-    if try("Nowy folder", fs.makeDir, path) then load(fs.getName(path)) end
-end
-
-local function rename(e)
-    local name = ui.prompt("Zmien nazwe", "Nowa nazwa dla " .. e.name .. ":", e.name)
-    if not name or name == "" or name == e.name then return end
-    local dest = fs.combine(cwd, name)
-    if try("Zmien nazwe", fs.move, e.path, dest) then load(fs.getName(dest)) end
-end
-
-local function copy(e)
-    local base, x = e.name:match("^(.-)(%.[^.]*)$")
-    if not base or base == "" then base, x = e.name, "" end
-    local name = ui.prompt("Kopiuj", "Nazwa kopii (lub sciezka):", base .. "_kopia" .. x)
-    if not name or name == "" then return end
-    local dest = name:sub(1, 1) == "/" and fs.combine(name, "") or fs.combine(cwd, name)
-    if try("Kopiuj", fs.copy, e.path, dest) then load(fs.getName(dest)) end
-end
-
-local function delete(e)
-    if not e or e.up then return end
-    if e.rom or e.drive then return ui.alert("Usun", "Tego elementu nie mozna usunac.") end
-    local what = e.dir and ("folder " .. e.name .. " z cala zawartoscia") or ("plik " .. e.name)
-    if ui.confirm("Usun", "Na pewno usunac " .. what .. "?", "Usun", "Anuluj") then
-        if try("Usun", fs.delete, e.path) then load() end
-    end
-end
-
-local function import(transfer)
-    if not writable(cwd) then return end
-    local saved = 0
-    for _, file in ipairs(transfer.getFiles()) do
-        local name = file.getName()
-        local path = fs.combine(cwd, name)
-        if not fs.exists(path) or ui.confirm("Plik istnieje", "Nadpisac " .. name .. "?") then
-            if try("Import", function()
-                local h = assert(fs.open(path, "wb"))
-                h.write(file.readAll() or "")
-                h.close()
-            end) then saved = saved + 1 end
-        end
-    end
-    gui.notify("Zapisano plikow: " .. saved .. " w /" .. cwd, "ok")
-    load()
-end
+    end,
+    cwd = function() return cwd end,
+    reload = function(selectName) load(selectName) end,
+    cd = function(path, selectName) cd(path, selectName) end,
+}
+local open, delete = act.open, act.delete
 
 local function placesMenu(x, y)
     local items = {
@@ -258,8 +126,8 @@ local function placesMenu(x, y)
         { label = (showHidden and "Ukryj" or "Pokaz") .. " ukryte" }, { label = "Odswiez" },
     }
     local c = ui.menu(x, y, items)
-    if c == 1 then newFile()
-    elseif c == 2 then newFolder()
+    if c == 1 then act.newFile()
+    elseif c == 2 then act.newFolder()
     elseif c == 4 then cd(home)
     elseif c == 5 then cd(gui.desktop() or home)
     elseif c == 6 then cd("")
@@ -270,14 +138,13 @@ end
 
 local function contextMenu(e, x, y)
     local isFile = e and not e.dir
-    local x0 = isFile and ext(e.name) or nil
-    local fixed = not e or e.up or e.rom or e.drive
+    local fixed = fileacts.fixed(e)
     local items = {
         { label = "Otworz", disabled = not e },
         { label = "Otworz za pomoca...", disabled = not isFile },
-        { label = "Uruchom", disabled = not (isFile and (x0 == "" or x0 == "lua")) },
+        { label = "Uruchom", disabled = not fileacts.runnable(e) },
         { label = "Edytuj", disabled = not isFile },
-        { label = "Ustaw jako tapete", disabled = not (isFile and (x0 == "nfp" or x0 == "nft" or x0 == "bimg" or x0 == "iwp")) },
+        { label = "Ustaw jako tapete", disabled = not fileacts.wallpaper(e) },
         "-",
         { label = "Zmien nazwe", disabled = fixed },
         { label = "Kopiuj", disabled = not e or e.up },
@@ -289,21 +156,15 @@ local function contextMenu(e, x, y)
     }
     local choice = ui.menu(x, y, items)
     if choice == 1 then open(e)
-    elseif choice == 2 then gui.openWith("/" .. e.path)
-    elseif choice == 3 then run(e)
-    elseif choice == 4 then edit(e)
-    elseif choice == 5 then
-        local ok, err = gui.setWallpaperImage("/" .. e.path)
-        if ok then
-            gui.notify("Tapeta: " .. e.name, "ok")
-        else
-            ui.alert("Tapeta", tostring(err))
-        end
-    elseif choice == 7 then rename(e)
-    elseif choice == 8 then copy(e)
+    elseif choice == 2 then act.openWith(e)
+    elseif choice == 3 then act.run(e)
+    elseif choice == 4 then act.edit(e)
+    elseif choice == 5 then act.setWallpaper(e)
+    elseif choice == 7 then act.rename(e)
+    elseif choice == 8 then act.copy(e)
     elseif choice == 9 then delete(e)
-    elseif choice == 11 then newFile()
-    elseif choice == 12 then newFolder()
+    elseif choice == 11 then act.newFile()
+    elseif choice == 12 then act.newFolder()
     elseif choice == 13 then load()
     end
 end
@@ -393,7 +254,7 @@ while true do
             delete(selected())
         end
     elseif name == "file_transfer" then
-        import(ev[2])
+        act.import(ev[2])
     elseif name == "iskra_focus" and ev[2] then
         load(selected() and selected().name) -- pliki mogly sie zmienic
     end

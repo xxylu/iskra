@@ -13,26 +13,8 @@ local follow = true
 local W, H = term.getSize()
 
 -- %CPU z ostatnich ~3 s i opoznienie (sredni czas obslugi zdarzenia)
-local function fmtLoad(pct)
-    pct = pct or 0
-    if pct < 10 then return ("%.1f"):format(pct) end
-    return tostring(math.floor(pct + 0.5))
-end
-
-local function fmtLat(ms)
-    if not ms then return "-" end
-    if ms < 0.01 then return "<.01ms" end
-    if ms < 1 then return ("%.2fms"):format(ms) end
-    if ms < 10 then return ("%.1fms"):format(ms) end
-    if ms < 10000 then return math.floor(ms + 0.5) .. "ms" end
-    return math.floor(ms / 1000) .. "s"
-end
-
-local function fmtClock(sec)
-    sec = math.floor(sec)
-    if sec >= 3600 then return ui.formatTime(sec) end
-    return ("%02d:%02d"):format(math.floor(sec / 60), sec % 60)
-end
+local fmtLoad, fmtClock = ui.formatLoad, ui.formatClock
+local function fmtLat(ms) return ui.formatLatency(ms, true) end
 
 -- Kolumny dopasowane do szerokosci okna (na wasskim ekranie mniej kolumn).
 local function columns(w)

@@ -20,6 +20,8 @@ local ENV = _ENV or getfenv(1)
 local args = { ... }
 local papp = assert(loadfile(fs.combine(iskra.root, "lib/papp.lua"), nil, ENV))()
 if not papp.available() then return papp.fallback("tui.lua", ENV, table.unpack(args)) end
+local fileacts = assert(loadfile(fs.combine(iskra.root, "lib/fileacts.lua"), nil, ENV))()
+local util = fileacts.util
 
 local floor, max, min = math.floor, math.max, math.min
 
@@ -38,15 +40,7 @@ local scroll = 0
 local area = { x = 0, y = 0, w = 0, h = 0 }   -- obszar plikow (z draw)
 local contentH = 0
 
-local function quote(s) return '"' .. s .. '"' end
 local ext = papp.ext
-
-local function hasApp(id)
-    for _, a in ipairs(gui.apps()) do
-        if a.id == id then return true end
-    end
-    return false
-end
 
 local KIND_LABEL = {
     dir = "Folder", lua = "Program Lua", program = "Program", text = "Tekst", image = "Obrazek",
@@ -72,33 +66,8 @@ end
 -- Dane
 -- ---------------------------------------------------------------------
 local function load(selectName)
-    -- zajetosc dysku na pasku stanu - swieza po kopiowaniu, usuwaniu itp.
-    if kernel and kernel.disk then kernel.disk(true) end
-    local ok, names = pcall(fs.list, cwd)
-    if not ok then
-        cwd = fs.getDir(cwd)
-        if cwd == ".." then cwd = "" end
-        return load()
-    end
     local keep = selectName or (sel and entries[sel] and entries[sel].name)
-    entries = {}
-    for _, name in ipairs(names) do
-        if showHidden or name:sub(1, 1) ~= "." then
-            local path = fs.combine(cwd, name)
-            local isDir = fs.isDir(path)
-            entries[#entries + 1] = {
-                name = name, path = path, dir = isDir,
-                size = isDir and 0 or fs.getSize(path),
-                ro = fs.isReadOnly(path),
-                rom = fs.getDrive(path) == "rom",
-                drive = isDir and fs.isDriveRoot and fs.isDriveRoot(path),
-            }
-        end
-    end
-    table.sort(entries, function(a, b)
-        if a.dir ~= b.dir then return a.dir end
-        return a.name:lower() < b.name:lower()
-    end)
+    entries, cwd = fileacts.list(cwd, showHidden)
     sel = nil
     if keep then
         for i, e in ipairs(entries) do
@@ -166,136 +135,22 @@ end
 -- ---------------------------------------------------------------------
 -- Akcje
 -- ---------------------------------------------------------------------
-local function short(err) return (tostring(err):gsub("^.-:%d+: ", "")) end
-
--- Wykonuje operacje; przy braku uprawnien proponuje powtorzenie jako root.
-local function try(title, fn, ...)
-    local ok, err = pcall(fn, ...)
-    if ok then return true end
-    err = short(err)
-    if err:find("Access denied", 1, true) or err:find("Brak uprawnien", 1, true) then
-        if A:confirm(title, "Brak uprawnień: " .. err .. ". Spróbować jako root?", "Jako root", "Anuluj") then
-            return A:asRoot("Ta operacja wymaga hasła roota.", fn, ...) and true or false
-        end
-        return false
-    end
-    A:alert(title, err)
-    return false
-end
-
-local function run(e) gui.run(quote("/" .. e.path), true) end
-local function edit(e)
-    if hasApp("code") then
-        gui.open("code", "/" .. e.path)
-    elseif hasApp("editor") then
-        gui.open("editor", "/" .. e.path)
-    else
-        gui.run("edit " .. quote("/" .. e.path))
-    end
-end
-
-local function open(e)
-    if not e then return end
-    if e.dir then
-        cd(e.path)
-        return
-    end
-    gui.openFile("/" .. e.path)
-end
-
-local function writable(dir)
-    if fs.isReadOnly(dir) then
-        A:alert("Pliki", "Nie masz prawa zapisu w /" .. dir .. ".")
-        return false
-    end
-    return true
-end
-
-local function newFile()
-    if not writable(cwd) then return end
-    local name = A:prompt("Nowy plik", "Nazwa pliku (z rozszerzeniem):", "nowy.txt")
-    if not name or name == "" then return end
-    local path = fs.combine(cwd, name)
-    if fs.exists(path) then return A:alert("Nowy plik", "Taki plik już istnieje.") end
-    if try("Nowy plik", function()
-        local h, err = fs.open(path, "w")
-        if not h then error(err or "Nie można utworzyć pliku", 0) end
-        h.close()
-    end) then
-        load(fs.getName(path))
-        edit({ path = path })
-    end
-end
-
-local function newFolder()
-    if not writable(cwd) then return end
-    local name = A:prompt("Nowy folder", "Nazwa folderu:", "nowy folder")
-    if not name or name == "" then return end
-    local path = fs.combine(cwd, name)
-    if fs.exists(path) then return A:alert("Nowy folder", "Taki element już istnieje.") end
-    if try("Nowy folder", fs.makeDir, path) then load(fs.getName(path)) end
-end
-
-local function rename(e)
-    if not e or e.rom or e.drive then return end
-    local name = A:prompt("Zmień nazwę", "Nowa nazwa dla " .. e.name .. ":", e.name)
-    if not name or name == "" or name == e.name then return end
-    local dest = fs.combine(cwd, name)
-    if fs.exists(dest) then return A:alert("Zmień nazwę", "Element o nazwie " .. name .. " już istnieje.") end
-    if try("Zmień nazwę", fs.move, e.path, dest) then load(fs.getName(dest)) end
-end
-
-local function copy(e)
-    local base, x = e.name:match("^(.-)(%.[^.]*)$")
-    if not base or base == "" then base, x = e.name, "" end
-    local name = A:prompt("Kopiuj", "Nazwa kopii (albo ścieżka):", base .. "_kopia" .. x)
-    if not name or name == "" then return end
-    local dest = name:sub(1, 1) == "/" and fs.combine(name, "") or fs.combine(cwd, name)
-    if fs.exists(dest) then return A:alert("Kopiuj", "/" .. dest .. " już istnieje.") end
-    if try("Kopiuj", fs.copy, e.path, dest) then load(fs.getName(dest)) end
-end
-
-local function delete(e)
-    if not e then return end
-    if e.rom or e.drive then return A:alert("Usuń", "Tego elementu nie można usunąć.") end
-    local what = e.dir and ("folder " .. e.name .. " z całą zawartością") or ("plik " .. e.name)
-    if A:confirm("Usuń", "Na pewno usunąć " .. what .. "?", "Usuń", "Anuluj", true) then
-        if try("Usuń", fs.delete, e.path) then
-            load()
-            A:say("Usunięto " .. e.name)
-        end
-    end
-end
-
-local function setWallpaper(e)
-    local ok, err = gui.setWallpaperImage("/" .. e.path)
-    if ok then A:say("Tapeta: " .. e.name) else A:alert("Tapeta", tostring(err)) end
-end
-
-local function import(transfer)
-    if not writable(cwd) then return end
-    local saved = 0
-    for _, file in ipairs(transfer.getFiles()) do
-        local name = file.getName()
-        local path = fs.combine(cwd, name)
-        if not fs.exists(path) or A:confirm("Plik istnieje", "Nadpisać " .. name .. "?", "Nadpisz", "Pomiń") then
-            if try("Import", function()
-                local h = assert(fs.open(path, "wb"))
-                h.write(file.readAll() or "")
-                h.close()
-            end) then saved = saved + 1 end
-        end
-    end
-    load()
-    A:say("Zapisano plików: " .. saved)
-end
-
-local WALL = { nfp = true, nft = true, bimg = true, iwp = true }
+-- Okna dialogowe, komunikaty i katalog dla wspolnych akcji (lib/fileacts.lua).
+local act = fileacts.new {
+    prompt = function(...) return A:prompt(...) end,
+    alert = function(...) return A:alert(...) end,
+    confirm = function(...) return A:confirm(...) end,
+    say = function(...) return A:say(...) end,
+    asRoot = function(_, reason, fn, ...) return A:asRoot(reason, fn, ...) end,
+    cwd = function() return cwd end,
+    reload = function(selectName) load(selectName) end,
+    cd = function(path, selectName) cd(path, selectName) end,
+}
+local open, rename, delete = act.open, act.rename, act.delete
 
 local function contextMenu(e, x, y)
     local isFile = e and not e.dir
-    local x0 = isFile and ext(e.name) or nil
-    local fixed = not e or e.rom or e.drive
+    local fixed = fileacts.fixed(e)
     local items, acts = {}, {}
     local function add(label, fn, disabled, hint)
         items[#items + 1] = { label = label, disabled = disabled, hint = hint }
@@ -303,18 +158,18 @@ local function contextMenu(e, x, y)
     end
     if e then
         add("Otwórz", function() open(e) end, false, "Enter")
-        add("Otwórz za pomocą...", function() gui.openWith("/" .. e.path) end, not isFile)
-        add("Uruchom", function() run(e) end, not (isFile and (x0 == "" or x0 == "lua")))
-        add("Edytuj", function() edit(e) end, not isFile)
-        if isFile and WALL[x0] then add("Ustaw jako tapetę", function() setWallpaper(e) end) end
+        add("Otwórz za pomocą...", function() act.openWith(e) end, not isFile)
+        add("Uruchom", function() act.run(e) end, not fileacts.runnable(e))
+        add("Edytuj", function() act.edit(e) end, not isFile)
+        if fileacts.wallpaper(e) then add("Ustaw jako tapetę", function() act.setWallpaper(e) end) end
         items[#items + 1] = "-"
         add("Zmień nazwę...", function() rename(e) end, fixed, "F2")
-        add("Kopiuj...", function() copy(e) end)
+        add("Kopiuj...", function() act.copy(e) end)
         add("Usuń", function() delete(e) end, fixed, "Delete")
         items[#items + 1] = "-"
     end
-    add("Nowy plik...", newFile)
-    add("Nowy folder...", newFolder)
+    add("Nowy plik...", act.newFile)
+    add("Nowy folder...", act.newFolder)
     items[#items + 1] = "-"
     add(showHidden and "Ukryj ukryte pliki" or "Pokaż ukryte pliki", function()
         showHidden = not showHidden
@@ -478,8 +333,7 @@ local function drawStatus(x0, w)
     if e then
         left = e.name .. (e.dir and "" or (" - " .. papp.size(e.size)))
     else
-        local n = #entries
-        left = n .. (n == 1 and " element" or ((n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 10 or n % 100 >= 20)) and " elementy" or " elementów"))
+        left = util.plural(#entries, "element", "elementy", "elementów")
     end
     local rw = A:width(right)
     A:text(x0 + w - 8 - rw, H - STH + 5, right, TH.sub)
@@ -537,7 +391,7 @@ A:run(function(ev)
             ensureVisible()
         elseif id == "plus" then
             local c = A:menu(z.x, z.y + z.h + 2, { { label = "Nowy plik..." }, { label = "Nowy folder..." } })
-            if c == 1 then newFile() elseif c == 2 then newFolder() end
+            if c == 1 then act.newFile() elseif c == 2 then act.newFolder() end
         elseif id == "more" then
             local c = A:menu(z.x, z.y + z.h + 2, {
                 { label = "Pokaż ukryte pliki", checked = showHidden },
@@ -610,7 +464,7 @@ A:run(function(ev)
         end
         return true
     elseif name == "file_transfer" then
-        import(ev[2])
+        act.import(ev[2])
         return true
     elseif name == "iskra_focus" and ev[2] then
         load()   -- pliki mogly sie zmienic

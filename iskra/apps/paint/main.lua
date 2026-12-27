@@ -51,7 +51,11 @@ for _, t in ipairs(TOOLS) do TOOL_BY[t.id] = t end
 -- Stan
 -- ---------------------------------------------------------------------
 local img = nil                              -- { w, h, px = { [y] = { [x] = kolor } } }
-local doc = { path = nil, dirty = false }
+-- tytul okna, zapis, "Zapisac zmiany?", Otworz - wspolne z Edytorem (lib/papp.lua)
+local doc = A:document {
+    app = "Paint", noun = "Rysunek", file = "Ścieżka do rysunku:", ext = "nfp",
+    newText = "Utworzyć nowy rysunek?",
+}
 local tool, lastTool = "pencil", "pencil"
 local primary, secondary = 15, NONE
 local zoom = 3
@@ -65,7 +69,6 @@ local area = { x = 0, y = 0, w = 1, h = 1 }
 local mods = { ctrl = false, shift = false }
 local hdrag = nil
 
-local function short(err) return (tostring(err):gsub("^.-:%d+: ", "")) end
 
 local function blank(w, h)
     local px = {}
@@ -87,16 +90,7 @@ local function copyImage(src)
     return { w = src.w, h = src.h, px = px }
 end
 
-local function docName() return doc.path and fs.getName(doc.path) or "Bez tytułu" end
-
-local lastTitle
-local function updateTitle()
-    local t = "Paint - " .. pui.ascii(docName()) .. (doc.dirty and " *" or "")
-    if t ~= lastTitle then
-        gui.setTitle(t)
-        lastTitle = t
-    end
-end
+local function updateTitle() doc:updateTitle() end
 
 -- ---------------------------------------------------------------------
 -- Pliki .nfp
@@ -161,67 +155,11 @@ local function loadFile(path)
     return true
 end
 
-local function writeFile(path, data)
-    local h, err = fs.open(path, "w")
-    if not h then error(err or ("Nie można zapisać " .. path), 0) end
-    h.write(data)
-    h.close()
-end
-
-local function saveAs(path)
-    local data = serialize(img)
-    local ok, err = pcall(writeFile, path, data)
-    if not ok then
-        err = short(err)
-        if err:find("Access denied", 1, true) or err:find("Brak uprawnien", 1, true) then
-            if not A:asRoot("Zapis w " .. path .. " wymaga hasła roota.", writeFile, path, data) then return false end
-        else
-            A:alert("Zapisz", err)
-            return false
-        end
-    end
-    doc.path, doc.dirty = path, false
-    A:say("Zapisano " .. fs.getName(path))
-    return true
-end
-
-local function askPath(title, default)
-    local p = A:prompt(title, "Ścieżka do rysunku:", default)
-    if not p or p == "" then return nil end
-    if p:sub(1, 1) ~= "/" then p = "/" .. fs.combine(gui.home(), p) end
-    return p
-end
-
 local function defaultDir() return "/" .. fs.combine(gui.desktop and gui.desktop() or gui.home(), "") end
-
-local function save(as)
-    local path = doc.path
-    if as or not path then
-        path = askPath(as and "Zapisz jako" or "Zapisz", doc.path or fs.combine(defaultDir(), "rysunek.nfp"))
-        if not path then return false end
-        if not path:lower():match("%.nfp$") then path = path .. ".nfp" end
-        if path:sub(1, 1) ~= "/" then path = "/" .. path end
-        if fs.isDir(path) then
-            A:alert("Zapisz", path .. " to folder.")
-            return false
-        end
-        if path ~= doc.path and fs.exists(path) and not A:confirm("Zapisz", "Plik " .. fs.getName(path) .. " już istnieje. Zastąpić go?", "Zastąp", "Anuluj", true) then
-            return false
-        end
-    end
-    return saveAs(path)
-end
-
-local function confirmDiscard()
-    if not doc.dirty then return true end
-    local r = A:dialog {
-        title = "Zapisać zmiany?",
-        text = "Rysunek " .. docName() .. " ma niezapisane zmiany. Jeśli go nie zapiszesz, zostaną utracone.",
-        buttons = { "Zapisz", "Nie zapisuj", "Anuluj" },
-    }
-    if r == 1 then return save() end
-    return r == 2
-end
+doc.spec.default = function() return "/" .. fs.combine(defaultDir(), "rysunek.nfp") end
+doc.spec.data = function() return serialize(img) end
+local function save(as) return doc:save(as) end
+local function confirmDiscard() return doc:confirmDiscard() end
 
 -- "24x12" -> 24, 12
 local function parseSize(s)
@@ -249,13 +187,9 @@ local function newImage()
 end
 
 local function openImage()
-    if not confirmDiscard() then return end
-    local dir = doc.path and ("/" .. fs.getDir(doc.path)) or defaultDir()
-    local p = askPath("Otwórz", fs.combine(dir, "") == "" and "/" or ("/" .. fs.combine(dir, "") .. "/"))
+    local p, exists = doc:ask(doc.path and fs.getDir(doc.path) or defaultDir())
     if not p then return end
-    if fs.isDir(p) then return A:alert("Otwórz", p .. " to folder.") end
-    if not fs.exists(p) then
-        if not A:confirm("Otwórz", "Plik " .. p .. " nie istnieje. Utworzyć nowy rysunek?", "Utwórz", "Anuluj") then return end
+    if not exists then
         setImage(blank(24, 12), p)
         return
     end
