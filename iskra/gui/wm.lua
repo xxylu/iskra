@@ -1803,9 +1803,10 @@ local function drawWindow(win)
 end
 
 --[[ Ramka okna w pikselach (gui/frames.lua): warstwa okna w komorkach
-     PAL.ch[y][x] (lista od dolu). Pasek tytulu, boki i dol przykrywaja to,
-     co pod spodem (lista od nowa), a rogi i cien sa polprzezroczyste -
-     dopisywane na wierzch listy. Po coverWindow, przed nastepnym oknem. ]]
+     PAL.ch[y][x] - sama warstwa K albo lista warstw od dolu. Pasek tytulu,
+     boki i dol przykrywaja to, co pod spodem, a rogi i cien sa
+     polprzezroczyste - dopisywane na wierzch (komorka bez innych ramek
+     dostaje sama K). Po coverWindow, przed nastepnym oknem. ]]
 function PAL.frameCells(win)
     local K = PAL.fr.get(win, { active = win == focused, hover = hoverWin == win and hoverPart or nil,
         shadow = shadowsOn() })
@@ -1830,7 +1831,9 @@ function PAL.frameCells(win)
             CH[y] = row
         end
         local l = over and row[x]
-        if l then l[#l + 1] = K else row[x] = { K } end
+        if not l then row[x] = K
+        elseif l.ow then row[x] = { l, K }
+        else l[#l + 1] = K end
     end
     for x = win.x, x2 - 1 do put(x, win.y) end
     if win.maximized then return end
@@ -2695,15 +2698,28 @@ local function flushPixels()
             local chXs
             local crow = PAL.ch and PAL.ch[y]
             if crow and next(crow) then
-                for xx = 1, W do
+                local xx = 1
+                while xx <= W do
                     local l = crow[xx]
                     if l then
                         chXs = chXs or {}
                         chXs[#chXs + 1] = xx
-                        local s = "F" .. xx
-                        for _, K in ipairs(l) do s = s .. ":" .. K.sig end
-                        parts[#parts + 1] = s
+                        if l.ow then
+                            -- komorki z ta sama jedna ramka: jeden podpis
+                            local x2 = xx
+                            while x2 < W and crow[x2 + 1] == l do
+                                x2 = x2 + 1
+                                chXs[#chXs + 1] = x2
+                            end
+                            parts[#parts + 1] = "F" .. xx .. "-" .. x2 .. ":" .. l.sig
+                            xx = x2
+                        else
+                            local s = "F" .. xx
+                            for _, K in ipairs(l) do s = s .. ":" .. K.sig end
+                            parts[#parts + 1] = s
+                        end
                     end
+                    xx = xx + 1
                 end
                 if chXs then parts[#parts + 1] = "h" .. PAL.hwGen end
             end
@@ -2735,7 +2751,7 @@ local function flushPixels()
                 local out = PX.renderer:row(t, f, b, spans, curX, curC, opts)
                 if sprites then overlaySprites(out, y, sprites) end
                 if edgeXs then PAL.applyEdges(out, y, edgeXs) end
-                if chXs then PAL.fr.composite(out, y, chXs, crow, bar.lut(), PAL.blend) end
+                if chXs then PAL.fr.composite(out, y, chXs, crow, bar.lut(), PAL.blend, PAL.gen .. ":" .. PAL.hwGen) end
                 if tps then
                     for _, t in ipairs(tps) do bar.pm.composite(t, out, y, pixel.FH, W * pixel.FW, bar.lut(), PAL.blend) end
                 end

@@ -1,7 +1,3 @@
-1.0.8 Vanguard
+1.0.9 Vanguard
 
-Nowa nazwa systemu: NexiOS (dawniej Iskra OS). Konta, pliki i ustawienia zostają bez zmian, a system nadal uruchamia polecenie iskra.
-
-Nowe ramki okien w trybie graficznym: zaokrąglone rogi, pasek tytułu w kolorach motywu systemu, tytuł na środku i miękki cień.
-
-Przyciski okna jak w macOS: po lewej stronie, w kolejności zamknij (czerwony), minimalizuj (żółty), maksymalizuj (zielony). Są większe, a po najechaniu kursorem pokazują symbole akcji. Tak samo w trybie tekstowym.
+Szybsze rysowanie ramek okien w trybie graficznym: pasek tytułu, boki i dół ramki są wklejane z gotowych pikseli, a po pikselu liczone są tylko zaokrąglone rogi i cień. Przeciąganie dużych okien i przerysowanie całego ekranu są płynniejsze. Wygląd się nie zmienia.

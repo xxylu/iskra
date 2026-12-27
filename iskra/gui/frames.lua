@@ -16,11 +16,11 @@
   wewnetrzne polowki komorek ramki pokazuja tresc okna.
 
   Menedzer okien (gui/wm.lua) przy skladaniu klatki zapisuje w kazdej
-  komorce liste warstw ramek (od dolu), a F.composite naklada je na
-  gotowe piksele wiersza ekranu. Rogi i cien sa polprzezroczyste:
+  komorce warstwe ramki (albo liste warstw od dolu), a F.composite naklada
+  je na gotowe piksele wiersza ekranu. Rogi i cien sa polprzezroczyste:
   mieszane z tym, co lezy pod spodem (funkcja blend pulpitu).
 
-  Warstwa ramki okna (F.get) to tabela K:
+  Warstwa ramki okna (F.get) to tabela K (w komorce: sama K albo lista):
     x0, y0     - lewy gorny piksel okna z ramka na ekranie (ustawia wm)
     ow, oh     - rozmiar okna z ramka w pikselach
     top, topCov - pasek tytulu (powierzchnia pui ow x 9) i pokrycie pikseli
@@ -213,6 +213,25 @@ local function corners(cov, w, rows, fromBottom)
     end
 end
 
+--[[ Odcinki wiersza pasa ramki (pokrycie cov od indeksu base + 1, szerokosc
+     w): lista { i1, i2, rodzaj } od lewej. Rodzaj 1 - kolor ramki (gotowe
+     piksele wklejane calym odcinkiem), 0 - tresc okna (zostaje to, co pod
+     spodem), 2 - wygladzony brzeg albo rog (liczony po pikselu). ]]
+local function segments(cov, base, w)
+    local segs, cur = {}, nil
+    for i = 0, w - 1 do
+        local c = cov[base + i + 1]
+        local kind = (c == nil or c == 16) and 1 or (c == -1 and 0 or 2)
+        if cur and cur[3] == kind then
+            cur[2] = i
+        else
+            cur = { i, i, kind }
+            segs[#segs + 1] = cur
+        end
+    end
+    return segs
+end
+
 --[[ Warstwa ramki okna win (x, y, w, h w komorkach, title, maximized).
      st: active - okno aktywne, hover - przycisk pod kursorem ("close" /
      "min" / "max" / nil), shadow - rysowac cien. Gotowa warstwa jest
@@ -234,6 +253,7 @@ function F.get(win, st)
     K.key, K.tok = key, "k" .. SEQ
     K.ow, K.oh, K.max = ow, oh, maxd
     K.smemo = {}
+    K.hwKey = nil
     local bg = act and col.title or col.titleOff
     local line = act and col.line or col.lineOff
     local hi = act and col.hi or col.hiOff
@@ -248,6 +268,8 @@ function F.get(win, st)
         corners(cov, ow, FH, false)
     end
     K.topCov = cov
+    K.segTop = {}
+    for j = 0, FH - 1 do K.segTop[j] = segments(cov, j * ow, ow) end
 
     -- przyciski: kolorowe w aktywnym oknie albo pod kursorem, symbole akcji
     -- po najechaniu na ktorykolwiek z nich (jak w macOS)
@@ -286,9 +308,13 @@ function F.get(win, st)
         end
         corners(bc, ow, BB, true)
         K.botCov = bc
+        K.segBot = {}
+        for b = 0, BB - 1 do K.segBot[b] = segments(bc, b * ow, ow) end
         K.sideL, K.sideR = { line, bg, bg }, { bg, bg, line }
+        K.segMid = { { 0, EDGE - 1, 1 }, { EDGE, ow - EDGE - 1, 0 }, { ow - EDGE, ow - 1, 1 } }
     else
         K.bot, K.botCov, K.sideL, K.sideR = nil, nil, nil, nil
+        K.segBot, K.segMid = nil, nil
     end
     K.shadow = (not maxd and st.shadow) and SHADOW[CK] * (act and 1 or 0.6) or nil
     return K
@@ -305,8 +331,12 @@ local function shadowAt(K, i, j)
     -- na prostych bokach cien zalezy tylko od odleglosci od boku
     if i >= R and i < ow - R then i = R end
     if j - SOFF >= R and j - SOFF < oh - R then j = R + SOFF end
-    local key = (i + 64) * 65536 + j + 64
-    local v = K.smemo[key]
+    local row = K.smemo[j]
+    if not row then
+        row = {}
+        K.smemo[j] = row
+    end
+    local v = row[i]
     if v == nil then
         local hw, hh = ow / 2, oh / 2
         local qx = abs(i + 0.5 - hw) - (hw - R)
@@ -319,9 +349,29 @@ local function shadowAt(K, i, j)
             local a = floor(s * f * f * 16 + 0.5) / 16
             if a > 0 then v = a end
         end
-        K.smemo[key] = v
+        row[i] = v
     end
     return v or nil
+end
+
+--[[ Piksel ekranu u przyciemniony cieniem okna K w pikselu (i, j). Gotowe
+     wyniki dla kazdej sily cienia (SHT[sila][u]) - wazne do zmiany palety
+     ekranu (F.composite czysci je, gdy zmieni sie key). ]]
+local SHT, SHK = {}, nil
+local function shade(K, i, j, u, blend)
+    local s = shadowAt(K, i, j)
+    if not s then return u end
+    local T = SHT[s]
+    if not T then
+        T = {}
+        SHT[s] = T
+    end
+    local v = T[u]
+    if not v then
+        v = blend(u, 0, s)
+        T[u] = v
+    end
+    return v
 end
 
 -- Kolor (logiczny) i pokrycie piksela (i, j) okna z ramka.
@@ -343,57 +393,203 @@ local function sample(K, i, j)
 end
 
 local function toString(t, n)
+    if n <= 200 then return char(unpack(t, 1, n)) end
     local parts = {}
     for i = 1, n, 200 do parts[#parts + 1] = char(unpack(t, i, min(n, i + 199))) end
     return concat(parts)
 end
 
---[[ Naklada ramki na gotowe piksele wiersza ekranu y (out - 9 napisow
-     bajtow w kolorach prawdziwej palety). xs - kolumny z ramkami (rosnaco),
-     layers[x] - warstwy komorki x (od dolu). lut - logiczne kolory pulpitu
-     -> prawdziwa paleta, blend(pod, 0xRRGGBB, t) - kolor posredni. ]]
-function F.composite(out, y, xs, layers, lut, blend)
-    local rgb = pal.rgb
-    local a = (xs[1] - 1) * FW + 1
-    local z = xs[#xs] * FW
-    local rows = {}
-    for r = 1, FH do rows[r] = { byte(out[r], a, z) } end
-    local py = (y - 1) * FH
-    for _, x in ipairs(xs) do
-        local base = (x - 1) * FW - a + 2
-        for _, K in ipairs(layers[x]) do
-            local i0 = (x - 1) * FW - K.x0
-            local fillL, fillR = K.fillL, K.fillR
-            for r = 1, FH do
-                local j = py + r - 1 - K.y0
-                local row = rows[r]
-                for c = 0, FW - 1 do
-                    local i = i0 + c
-                    local v, cov = sample(K, i, j)
-                    local k = base + c
-                    local m = v and v >= MIX and mixes[v - MIX]
-                    if cov == 16 then
-                        if m then row[k] = blend(lut[m[1]] or m[1], rgb[m[2]] or 0, m[3])
-                        else row[k] = lut[v] or v end
-                    elseif cov >= 0 then
-                        local u = row[k]
-                        local s = shadowAt(K, i, j)
-                        if s then u = blend(u, 0, s) end
-                        if cov > 0 then u = blend(u, m and mixHex(m) or rgb[v] or 0, cov / 16) end
-                        row[k] = u
-                    elseif j >= K.oh - FH then
-                        -- wnetrze dolnego rogu okna tekstowego (rog lezy na tym, co pod oknem)
-                        if fillL and i < FW then row[k] = fillL
-                        elseif fillR and i >= K.ow - FW then row[k] = fillR end
-                    end
-                end
-            end
+-- Nowa wartosc piksela ekranu u pod pikselem (i, j) okna z ramka K (po
+-- pikselu: brzegi, rogi, cien, wnetrze dolnych rogow okna tekstowego).
+local function pixelAt(K, i, j, u, lut, blend, rgb)
+    local v, cov = sample(K, i, j)
+    local m = v and v >= MIX and mixes[v - MIX]
+    if cov == 16 then
+        if m then return blend(lut[m[1]] or m[1], rgb[m[2]] or 0, m[3]) end
+        return lut[v] or v
+    elseif cov >= 0 then
+        u = shade(K, i, j, u, blend)
+        if cov > 0 then u = blend(u, m and mixHex(m) or rgb[v] or 0, cov / 16) end
+        return u
+    elseif j >= K.oh - FH then
+        -- wnetrze dolnego rogu okna tekstowego (rog lezy na tym, co pod oknem)
+        if K.fillL and i < FW then return K.fillL end
+        if K.fillR and i >= K.ow - FW then return K.fillR end
+    end
+    return u
+end
+
+--[[ Gotowe piksele pasow ramki w kolorach prawdziwej palety: { t = tablica,
+     s = napis } dla kazdego wiersza paska tytulu (hwTop), dolnego pasa
+     (hwBot) i bokow (hwMid). Piksele odcinkow innych niz rodzaj 1 - zera.
+     Liczone od nowa po przebudowie warstwy (F.get) albo zmianie palety
+     ekranu (key). ]]
+local function hwRow(px, cov, base, ow, lut, blend, rgb)
+    local t = {}
+    for i = 1, ow do
+        local c = cov[base + i]
+        local v = px[base + i]
+        if (c == nil or c == 16) and v then
+            local m = v >= MIX and mixes[v - MIX]
+            if m then t[i] = blend(lut[m[1]] or m[1], rgb[m[2]] or 0, m[3])
+            else t[i] = lut[v] or v end
+        else
+            t[i] = 0
         end
     end
-    local n = z - a + 1
+    return { t = t, s = toString(t, ow) }
+end
+
+local function prepare(K, lut, blend, key, rgb)
+    if key ~= nil and K.hwKey == key then return end
+    K.hwKey = key
+    local ow = K.ow
+    K.hwTop = {}
+    for j = 0, FH - 1 do K.hwTop[j] = hwRow(K.top.px, K.topCov, j * ow, ow, lut, blend, rgb) end
+    if K.max then return end
+    K.hwBot = {}
+    for b = 0, BB - 1 do K.hwBot[b] = hwRow(K.bot.px, K.botCov, b * ow, ow, lut, blend, rgb) end
+    local t = {}
+    for i = 1, ow do t[i] = 0 end
+    for i = 1, EDGE do
+        t[i] = lut[K.sideL[i]] or K.sideL[i]
+        t[ow - EDGE + i] = lut[K.sideR[i]] or K.sideR[i]
+    end
+    K.hwMid = { t = t, s = toString(t, ow) }
+end
+
+-- gotowe piksele i odcinki wiersza j okna z ramka (0 <= j < oh)
+local function rowOf(K, j)
+    if j < FH then return K.hwTop[j], K.segTop[j] end
+    local b = j - (K.oh - BB)
+    if b >= 0 then return K.hwBot[b], K.segBot[b] end
+    return K.hwMid, K.segMid
+end
+
+-- Napis z pikselami a..b (wspolrzedne okna) wiersza j okna K liczonymi po
+-- pikselu nad pikselami ekranu line (poza oknem - tylko cien).
+local function slow(K, j, a, b, line, lut, blend, rgb)
+    local off = K.x0 + 1
+    local px = { byte(line, a + off, b + off) }
+    local ow, oh = K.ow, K.oh
+    local inside = j >= 0 and j < oh
+    for i = a, b do
+        local k = i - a + 1
+        if inside and i >= 0 and i < ow then
+            px[k] = pixelAt(K, i, j, px[k], lut, blend, rgb)
+        else
+            px[k] = shade(K, i, j, px[k], blend)
+        end
+    end
+    return toString(px, b - a + 1)
+end
+
+-- Kawalek s w miejscu bajtow ba..bb wiersza line (P - kawalki wiersza
+-- ekranu od lewej, P.pos - pierwszy bajt line jeszcze nieprzepisany).
+local function emit(P, line, ba, bb, s)
+    if ba > P.pos then
+        P.n = P.n + 1
+        P[P.n] = line:sub(P.pos, ba - 1)
+    end
+    P.n = P.n + 1
+    P[P.n] = s
+    P.pos = bb + 1
+end
+
+--[[ Wiersz pikseli j okna K w kolumnach pikseli a..b okna (komorki z sama
+     warstwa K): odcinki koloru ramki - gotowe piksele, tresc okna - bez
+     zmian, rogi, brzegi i cien - po pikselu. ]]
+local function runRow(K, j, a, b, line, P, lut, blend, rgb)
+    local ow, oh, off = K.ow, K.oh, K.x0 + 1
+    if j < 0 or j >= oh then
+        if K.shadow and j < oh + SOFF + BLUR then
+            emit(P, line, a + off, b + off, slow(K, j, a, b, line, lut, blend, rgb))
+        end
+        return
+    end
+    if a < 0 then
+        local e = min(b, -1)
+        emit(P, line, a + off, e + off, slow(K, j, a, e, line, lut, blend, rgb))
+        a = 0
+    end
+    local hw, segs = rowOf(K, j)
+    local fill = (K.fillL or K.fillR) and j >= oh - FH
+    local hi = min(b, ow - 1)
+    for _, s in ipairs(segs) do
+        local p, q = max(s[1], a), min(s[2], hi)
+        if p <= q then
+            local kind = s[3]
+            if kind == 1 then
+                emit(P, line, p + off, q + off, hw.s:sub(p + 1, q + 1))
+            elseif kind == 2 then
+                emit(P, line, p + off, q + off, slow(K, j, p, q, line, lut, blend, rgb))
+            elseif fill then
+                -- wnetrze dolnych rogow okna tekstowego
+                local e = min(q, FW - 1)
+                if p <= e then emit(P, line, p + off, e + off, slow(K, j, p, e, line, lut, blend, rgb)) end
+                e = max(p, ow - FW)
+                if e <= q then emit(P, line, e + off, q + off, slow(K, j, e, q, line, lut, blend, rgb)) end
+            end
+        end
+        if s[2] >= hi then break end
+    end
+    if b >= ow then
+        local s0 = max(a, ow)
+        emit(P, line, s0 + off, b + off, slow(K, j, s0, b, line, lut, blend, rgb))
+    end
+end
+
+--[[ Naklada ramki na gotowe piksele wiersza ekranu y (out - 9 napisow
+     bajtow w kolorach prawdziwej palety). xs - kolumny z ramkami (rosnaco),
+     layers[x] - warstwa komorki x: tabela warstwy K (komorka tylko z ta
+     ramka) albo lista warstw od dolu. lut - logiczne kolory pulpitu ->
+     prawdziwa paleta, blend(pod, 0xRRGGBB, t) - kolor posredni, key - stan
+     palety ekranu (gotowe piksele pasow). Sasiednie komorki z ta sama
+     warstwa sa skladane razem, a kazdy wiersz pikseli sklejany raz. ]]
+function F.composite(out, y, xs, layers, lut, blend, key)
+    local rgb = pal.rgb
+    if key == nil or key ~= SHK then
+        SHT, SHK = {}, key
+    end
+    local py = (y - 1) * FH
+    local acc = {}
+    for r = 1, FH do acc[r] = { n = 0, pos = 1 } end
+    local n, i = #xs, 1
+    while i <= n do
+        local x = xs[i]
+        local l = layers[x]
+        if l.ow then
+            local e = i
+            while e < n and xs[e + 1] == xs[e] + 1 and layers[xs[e + 1]] == l do e = e + 1 end
+            prepare(l, lut, blend, key, rgb)
+            local a, b = (x - 1) * FW - l.x0, xs[e] * FW - 1 - l.x0
+            for r = 1, FH do runRow(l, py + r - 1 - l.y0, a, b, out[r], acc[r], lut, blend, rgb) end
+            i = e + 1
+        else
+            -- kilka warstw (rog albo cien nad inna ramka): po pikselu, od dolu
+            local sa, sz = (x - 1) * FW + 1, x * FW
+            for r = 1, FH do
+                local line = out[r]
+                local px = { byte(line, sa, sz) }
+                for _, K in ipairs(l) do
+                    local j, i0 = py + r - 1 - K.y0, sa - 1 - K.x0
+                    for c = 1, FW do px[c] = pixelAt(K, i0 + c - 1, j, px[c], lut, blend, rgb) end
+                end
+                emit(acc[r], line, sa, sz, char(unpack(px, 1, FW)))
+            end
+            i = i + 1
+        end
+    end
     for r = 1, FH do
-        local line = out[r]
-        out[r] = line:sub(1, a - 1) .. toString(rows[r], n) .. line:sub(z + 1)
+        local P = acc[r]
+        if P.n > 0 then
+            local line = out[r]
+            if P.pos <= #line then
+                P.n = P.n + 1
+                P[P.n] = line:sub(P.pos)
+            end
+            out[r] = concat(P, "", 1, P.n)
+        end
     end
 end
 
