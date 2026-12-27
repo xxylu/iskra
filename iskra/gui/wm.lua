@@ -99,6 +99,13 @@ function PAL.foot(win)
     return 1
 end
 
+-- Wiersze pikseli na ekran: przez gui/display.lua (skala, rozdzielczosc
+-- logiczna, kopia pulpitu na monitorach), jesli jest.
+function PAL.draw(x, y, rows)
+    if PAL.disp then return PAL.disp:drawPixels(x, y, rows) end
+    return PX.real.drawPixels(x, y, rows)
+end
+
 -- Prostokat x1..x2, y1..y2 przykryty przez v (false = system, okno = tresc okna).
 local function cover(x1, y1, x2, y2, v)
     for y = math.max(1, y1), math.min(H, y2) do
@@ -1007,6 +1014,26 @@ function api.windows()
 end
 -- Czy okna moga uzywac trybu graficznego CraftOS-PC (term.setGraphicsMode)?
 function api.graphics() return PX ~= nil end
+
+-- Ekrany (gui/display.lua): opis, zmiana ustawienia, przywrocenie calosci.
+function api.display()
+    if not PAL.disp then return nil end
+    local info = PAL.disp:info()
+    info.config = PAL.disp:config()
+    return info
+end
+function api.setDisplay(target, key, value)
+    if not PAL.disp then return nil, "Ten ekran nie ma trybu graficznego" end
+    local r = PAL.disp:set(target, key, value)
+    PAL.displayChanged(r)
+    return r ~= nil
+end
+function api.restoreDisplay(cfg)
+    if not PAL.disp or type(cfg) ~= "table" then return false end
+    PAL.disp:restore(cfg)
+    PAL.displayChanged("resize")
+    return true
+end
 api.launch = ms.launch
 
 -- Uzytkownik i jego katalogi.
@@ -2507,7 +2534,7 @@ local function flushPixels()
             -- pasek zadan (tryb graficzny): gotowe piksele z bar.render
             local sig = "bar|" .. bar.sig .. "|" .. PAL.gen
             if sig ~= lastSig[y] then
-                PX.real.drawPixels(0, (y - 1) * pixel.FH, bar.rows(y - (H - bar.h)))
+                PAL.draw(0, (y - 1) * pixel.FH, bar.rows(y - (H - bar.h)))
                 lastSig[y] = sig
             end
         else
@@ -2611,7 +2638,7 @@ local function flushPixels()
                     for _, t in ipairs(tps) do bar.pm.composite(t, out, y, pixel.FH, W * pixel.FW, bar.lut(), PAL.blend) end
                 end
                 if mp then bar.pm.composite(menu, out, y, pixel.FH, W * pixel.FW, bar.lut(), PAL.blend) end
-                PX.real.drawPixels(0, (y - 1) * pixel.FH, out)
+                PAL.draw(0, (y - 1) * pixel.FH, out)
                 lastSig[y] = sig
             end
         end
@@ -2623,6 +2650,7 @@ end
 -- Takze dla iskra.lua - na wypadek awarii jadra przed jego sprzataniem.
 function wm.shutdownGraphics()
     if not PX then return end
+    if PAL.disp then PAL.disp:shutdown() end
     if pixelOn and PX.real then setPixelMode(false) end
     pixel.uninstall()
 end
@@ -2770,7 +2798,7 @@ local function composeOverlay()
                     if map then src = src:gsub(".", map) end
                     out[r] = src
                 end
-                PX.real.drawPixels(0, (y - 1) * FH, out)
+                PAL.draw(0, (y - 1) * FH, out)
                 lastSig[y] = sig
             end
         end
@@ -3159,6 +3187,7 @@ end
 local function eventPos(ev)
     local x, y = ev[3], ev[4]
     if pixelOn then
+        if PAL.disp then x, y = PAL.disp:mouse(x, y) end
         return math.floor(x / pixel.FW) + 1, math.floor(y / pixel.FH) + 1, x, y
     end
     return x, y, (x - 1) * 6 + 3, (y - 1) * 9 + 4
@@ -3519,7 +3548,7 @@ local function onFileTransfer(ev)
 end
 
 local function onScreenResize()
-    W, H = native.getSize()
+    if PAL.disp then W, H = PAL.disp:compute() else W, H = native.getSize() end
     frame.reposition(1, 1, W, H)
     lastFrame, lastSig = {}, {}
     for _, S in pairs(sessions) do
@@ -3541,6 +3570,17 @@ local function onScreenResize()
     end
     if menu then closeMenu() end
     invalidate()
+end
+
+-- Po zmianie ustawien ekranu (gui.setDisplay) albo monitorow: "resize" -
+-- nowy rozmiar pulpitu, "redraw" - tylko cala klatka od nowa.
+function PAL.displayChanged(r)
+    if r == "resize" then
+        onScreenResize()
+    elseif r then
+        lastFrame, lastSig = {}, {}
+        invalidate()
+    end
 end
 
 local showLogin
@@ -3596,6 +3636,8 @@ end
 local appScan = 0
 local function onTick()
     local changed = clockString() ~= bar.clock
+    -- ustawienia ekranu zapisuje proces pulpitu (plik w katalogu systemu)
+    if PAL.disp and PAL.disp.dirty then PAL.disp:save() end
     local t = kernel.uptime()
     for i = #toasts, 1, -1 do
         if toasts[i].expires <= t then
@@ -3900,6 +3942,13 @@ function wm.setup(ctx)
     -- tryb graficzny jest jedynym trybem pulpitu, jesli komputer go obsluguje
     if pixel and fontData and pixel.supported(realNative) then
         PX = { renderer = pixel.renderer(fontData) }
+        if ctx.display then
+            PAL.disp = ctx.display.new {
+                term = native, path = "/" .. fs.combine(ROOT, "etc/display"), palette = pixel.DEFAULT_PALETTE,
+            }
+            W, H = PAL.disp:size()
+            frame = kernel.offscreen(W, H)
+        end
         -- kolory pulpitu spoza 0-15 (pseudo-plotno w przydziale palety):
         -- paleta ikon (206-253) i kolory paska zadan (160-205)
         local pal = {}
@@ -3958,8 +4007,13 @@ function wm.run()
         end)
         local setPal = PX.real.setPaletteColor or realNative.setPaletteColor
         PX.real_setPalette = function(i, r, g, b) setPal(i, r, g, b) end
+        if PAL.disp then
+            PAL.disp:bind(PX.real.drawPixels, PX.real_setPalette)
+            PX.real_setPalette = function(i, r, g, b) PAL.disp:setPalette(i, r, g, b) end
+        end
         kernel.atExit(wm.shutdownGraphics)
     end
+    if PAL.disp then PAL.disp:scan() end
     lastFrame, lastSig = {}, {}
     drag, capture, menu, iconDrag = nil, nil, nil, nil
     -- po restarcie pulpitu: usun okna procesow, ktore juz nie istnieja
@@ -4012,6 +4066,8 @@ function wm.run()
             onFileTransfer(ev)
         elseif name == "term_resize" then
             onScreenResize()
+        elseif name == "peripheral" or name == "peripheral_detach" or name == "monitor_resize" then
+            if PAL.disp and PAL.disp:event(ev) then PAL.displayChanged("redraw") end
         elseif name == "process_exit" then
             onProcessExit(ev[2], ev[3], ev[4], ev[5], ev[6])
         elseif name == "ipc" then

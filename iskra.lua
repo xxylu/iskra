@@ -64,6 +64,7 @@ if term.native().setGraphicsMode then
     ctx.font = load("lib/font.lua")
     ctx.pui = load("lib/pui.lua")   -- elementy rysowane w pikselach (pasek zadan)
     ctx.menus = load("gui/menus.lua") -- menu Start, sesji i podreczne w pikselach
+    ctx.display = load("gui/display.lua") -- skala, rozdzielczosc, kopia pulpitu na monitorach
 end
 wm.setup(ctx)
 
