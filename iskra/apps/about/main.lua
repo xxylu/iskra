@@ -30,7 +30,7 @@ local function info()
         { "Grafika", gui.graphics() and "256 kolorów" or "tekstowa" },
         { "Czas pracy", ui.formatTime(kernel.uptime()) },
         { "Procesy", tostring(st.processes) },
-        { "Wolne miejsce", papp.size(fs.getFreeSpace("/")) },
+        { "Dysk", papp.space("/", true) },
     }
 end
 

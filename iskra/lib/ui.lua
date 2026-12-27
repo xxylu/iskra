@@ -129,10 +129,28 @@ function ui.wrap(text, w)
     return lines
 end
 
+-- Rozmiar w bajtach, jednostki dziesietne (1 KB = 1000 B): "512 B", "2.8 MB".
 function ui.formatSize(n)
-    if n < 1024 then return n .. " B" end
-    if n < 1024 * 1024 then return ("%.1f KB"):format(n / 1024) end
-    return ("%.1f MB"):format(n / 1024 / 1024)
+    n = tonumber(n) or 0
+    if n < 1000 then return math.floor(n) .. " B" end
+    local units = { "KB", "MB", "GB", "TB" }
+    local u = 0
+    repeat
+        n = n / 1000
+        u = u + 1
+    until n < 999.95 or u == #units
+    return ("%.1f %s"):format(n, units[u])
+end
+
+-- Miejsce na dysku dla sciezki: "zajete 2.8 MB z 1.0 MB" (dysk komputera)
+-- albo "wolne 1.2 MB" (inne dyski). Patrz kernel.disk.
+function ui.formatSpace(path)
+    local k = iskra and iskra.kernel
+    local d = fs.getDrive(path) == "hdd" and k and k.disk and k.disk() or nil
+    if d and d.used then
+        return "zajete " .. ui.formatSize(d.used) .. (d.limit and ("/" .. ui.formatSize(d.limit)) or "")
+    end
+    return "wolne " .. ui.formatSize(fs.getFreeSpace(path))
 end
 
 function ui.formatTime(sec)

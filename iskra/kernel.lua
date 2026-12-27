@@ -927,6 +927,59 @@ function kernel.stats()
     }
 end
 
+--[[ Zajetosc dysku komputera (bez /rom i podlaczonych dyskow):
+     { used = zajete bajty, limit = pojemnosc albo nil, free = wolne albo nil }.
+     W CC limit to fs.getCapacity("/"), a zajete = limit - wolne.
+     CraftOS-PC nie ogranicza miejsca (poza trybem standardsMode), a
+     fs.getFreeSpace zwraca wolne miejsce dysku komputera-hosta - wtedy
+     sumujemy rozmiary plikow (bez kontroli uprawnien, wychodzi tylko suma),
+     a limit bierzemy z ustawienia computerSpaceLimit. Wynik pamietany
+     przez 10 s; force - policz od nowa (najwyzej raz na sekunde). ]]
+local diskInfo, diskAt = nil, nil
+local function dirSize(list, path)
+    local total = 0
+    for _, name in ipairs(list(path)) do
+        local p = fs.combine(path, name)
+        if fs.getDrive(p) == "hdd" then
+            if fs.isDir(p) then
+                total = total + dirSize(list, p)
+            else
+                total = total + (fs.getSize(p) or 0)
+            end
+        end
+    end
+    return total
+end
+
+function kernel.disk(force)
+    local t = os.clock()
+    local age = diskAt and t - diskAt or math.huge
+    if not diskInfo or age > 10 or (force and age > 1) then
+        local cfg = type(config) == "table" and type(config.get) == "function" and config or nil
+        local limit, standards = nil, false
+        if cfg then
+            local ok, v = pcall(cfg.get, "computerSpaceLimit")
+            limit = ok and tonumber(v) or nil
+            local ok2, s = pcall(cfg.get, "standardsMode")
+            standards = ok2 and s == true
+        end
+        local okF, free = pcall(fs.getFreeSpace, "/")
+        free = okF and tonumber(free) or nil
+        local info
+        if cfg and not standards then
+            local ok, used = pcall(dirSize, (saved.fs and saved.fs.list) or fs.list, "")
+            info = { used = ok and used or nil, limit = limit }
+            if ok and limit then info.free = math.max(0, limit - used) end
+        else
+            local okC, cap = pcall(fs.getCapacity or function() return nil end, "/")
+            cap = okC and tonumber(cap) or nil
+            info = { used = (cap and free) and math.max(0, cap - free) or nil, limit = cap, free = free }
+        end
+        diskInfo, diskAt = info, t
+    end
+    return { used = diskInfo.used, limit = diskInfo.limit, free = diskInfo.free }
+end
+
 -- ---------------------------------------------------------------------
 -- Start i zatrzymanie jadra
 -- ---------------------------------------------------------------------

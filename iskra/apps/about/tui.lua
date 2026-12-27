@@ -22,7 +22,7 @@ local function draw()
         { "Ekran", sw .. "x" .. sh },
         { "Czas pracy", ui.formatTime(kernel.uptime()) },
         { "Procesy", tostring(st.processes) },
-        { "Wolne", ui.formatSize(fs.getFreeSpace("/")) },
+        { "Dysk", (ui.formatSpace("/"):gsub("^zajete ", "")) },
         { "Grafika", gui.graphics() and "256 kolorow" or "tekstowa" },
     }
     -- logo tylko gdy jest miejsce

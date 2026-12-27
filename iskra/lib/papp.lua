@@ -64,17 +64,32 @@ function papp.kind(name, isDir)
     return KIND[papp.ext(name)] or "other"
 end
 
--- Rozmiar w bajtach: "512 B", "12.3 KB", "4.1 MB", "645.9 GB".
+-- Rozmiar w bajtach, jednostki dziesietne jak w Finderze (1 KB = 1000 B,
+-- limit dysku CC 1000000 B = "1 MB"): "512 B", "12 KB", "2.8 MB", "677 GB".
 function papp.size(n)
     n = tonumber(n) or 0
-    if n < 1024 then return floor(n) .. " B" end
+    if n < 1000 then return floor(n) .. " B" end
     local units = { "KB", "MB", "GB", "TB" }
     local u = 0
     repeat
-        n = n / 1024
+        n = n / 1000
         u = u + 1
-    until n < 1024 or u == #units
-    return (n < 10 and ("%.1f"):format(n) or tostring(floor(n + 0.5))) .. " " .. units[u]
+    until n < 999.5 or u == #units
+    local s = n < 9.95 and ("%.1f"):format(n):gsub("%.0$", "") or tostring(floor(n + 0.5))
+    return s .. " " .. units[u]
+end
+
+-- Opis miejsca na dysku dla sciezki: "zajęte 2.8 MB z 1 MB" (dysk komputera,
+-- kernel.disk) albo "wolne 1.2 MB" (inne dyski). short - bez slowa
+-- "zajęte" ("2.8 MB z 1 MB"; "1.2 MB wolne").
+function papp.space(path, short)
+    local d = fs.getDrive(path) == "hdd" and kernel and kernel.disk and kernel.disk() or nil
+    if d and d.used then
+        local s = papp.size(d.used) .. (d.limit and (" z " .. papp.size(d.limit)) or "")
+        return short and s or ("zajęte " .. s)
+    end
+    local free = papp.size(fs.getFreeSpace(path))
+    return short and (free .. " wolne") or ("wolne " .. free)
 end
 
 local App = {}

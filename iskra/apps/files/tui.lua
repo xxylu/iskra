@@ -75,6 +75,8 @@ local list = ui.list {
 -- Dane
 -- ---------------------------------------------------------------------
 local function load(selectName)
+    -- zajetosc dysku na pasku stanu - swieza po kopiowaniu, usuwaniu itp.
+    if kernel and kernel.disk then kernel.disk(true) end
     local ok, names = pcall(fs.list, cwd)
     if not ok then
         cwd = fs.getDir(cwd)
@@ -337,7 +339,7 @@ local function draw()
     elseif fs.isReadOnly(cwd) then
         right = "brak zapisu"
     else
-        right = "wolne " .. ui.formatSize(fs.getFreeSpace(cwd))
+        right = ui.formatSpace(cwd)
     end
     ui.fill(1, H, W, 1, th.status)
     ui.write(2, H, ui.trunc(left, W - #right - 3), th.statusText, th.status)

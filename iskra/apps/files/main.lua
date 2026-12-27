@@ -72,6 +72,8 @@ end
 -- Dane
 -- ---------------------------------------------------------------------
 local function load(selectName)
+    -- zajetosc dysku na pasku stanu - swieza po kopiowaniu, usuwaniu itp.
+    if kernel and kernel.disk then kernel.disk(true) end
     local ok, names = pcall(fs.list, cwd)
     if not ok then
         cwd = fs.getDir(cwd)
@@ -470,7 +472,7 @@ local function drawStatus(x0, w)
     elseif fs.isReadOnly(cwd) then
         right = "brak zapisu"
     else
-        right = "wolne " .. papp.size(fs.getFreeSpace(cwd))
+        right = papp.space(cwd)
     end
     local left
     if e then
