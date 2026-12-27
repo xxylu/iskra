@@ -83,15 +83,24 @@ local lastSig = {}          -- podpisy narysowanych wierszy (zeby nie rysowac dw
 local blinkOn, blinkTimer = true, nil
 -- przydzial prawdziwej palety: key - stan okien, gen - numer przydzialu,
 -- hw - kolory ustawione w palecie (16-255), maps - plotno -> { pix, idx }
-local PAL = { key = nil, gen = 0, hw = {}, maps = {} }
+local PAL = { key = nil, gen = 0, hw = {}, maps = {}, hwGen = 0 }
+
+-- Dodatkowe piksele plotna okna (z kazdego boku, od dolu): okno z ramka
+-- rysuje tez w wewnetrznej polowie komorek ramki - pol komorki (3 x 6 px).
+function PAL.pads(win)
+    if win.maximized or win.overlay then return 0, 0 end
+    return 3, 6
+end
 
 -- Prostokat x1..x2, y1..y2 przykryty przez v (false = system, okno = tresc okna).
 local function cover(x1, y1, x2, y2, v)
     for y = math.max(1, y1), math.min(H, y2) do
         local row, spr = owner[y], spriteAt[y]
+        local edg = PAL.edges and PAL.edges[y]
         for x = math.max(1, x1), math.min(W, x2) do
             row[x] = v
             if spr then spr[x] = nil end
+            if edg then edg[x] = nil end
         end
     end
 end
@@ -478,10 +487,12 @@ local function setBounds(win, x, y, w, h)
     w = clamp(w, win.minW, W)
     h = clamp(h, win.minH, H - bar.h)
     win.x, win.y = x, y
-    if w ~= win.w or h ~= win.h then
+    local padX, padB = PAL.pads(win)
+    local c = win.canvas
+    if w ~= win.w or h ~= win.h or (c and (c.padX ~= padX or c.padB ~= padB)) then
         win.w, win.h = w, h
         win.buf.reposition(1, 1, w, h - 1)
-        if win.canvas then win.canvas:resize(w, h - 1) end
+        if c then c:resize(w, h - 1, padX, padB) end
         kernel.post(win.pid, "term_resize")
     end
     invalidate()
@@ -660,7 +671,7 @@ function wm.open(spec)
         buf = buf, term = proxy, app = spec.app, session = S, user = user, overlay = spec.overlay,
     }
     if PX then
-        win.canvas = pixel.canvas(w, h - 1)
+        win.canvas = pixel.canvas(w, h - 1, PAL.pads(win))
         win.canvasApi = win.canvas:api(buf)
         for k, f in pairs(win.canvasApi) do proxy[k] = f end
     end
@@ -1433,6 +1444,9 @@ function compositeCell(x, y, mask, paint, isShadow)
         shadeAt[y][x] = strong and v + 64 or v
         return
     end
+    -- komorka zmieniana po ramce okna graficznego: juz nie jego krawedz
+    local edg = PAL.edges and PAL.edges[y]
+    if edg then edg[x] = nil end
     local t, f, b = frame.getLine(y)
     local px = decodeCell(t:sub(x, x), f:sub(x, x), b:sub(x, x))
     local painted = {}
@@ -1565,15 +1579,98 @@ function PAL.nearestHex(c, idx)
 end
 end
 
+--[[ Ramka okna graficznego: komorki ramki maja zewnetrzna polowe w kolorze
+     ramki, a wewnetrzna pokazuje piksele plotna okna - plotno okna z ramka
+     jest o pol komorki wieksze (PAL.pads), wiec program rysuje az do ramki.
+     PAL.edges[y][x] = { okno, rodzaj }: L/R - bok, B - dol, BL/BR - rogi.
+     Okno albo menu rysowane pozniej (cover) kasuje wpis. ]]
+do
+-- kolumny pikseli komorki (od 0) zajete przez plotno i czy to bok (9 wierszy)
+local INNER = {
+    L = { 3, 5, true }, R = { 0, 2, true }, B = { 0, 5, false }, BL = { 3, 5, false }, BR = { 0, 2, false },
+}
+function PAL.addEdges(win)
+    local E = PAL.edges
+    if not E then return end
+    local x1, x2, yb = win.x - 1, win.x + win.w, win.y + win.h
+    local function put(x, y, kind)
+        if x >= 1 and x <= W and y >= 1 and y <= H - bar.h then
+            local row = E[y]
+            if not row then
+                row = {}
+                E[y] = row
+            end
+            row[x] = { win, kind }
+        end
+    end
+    for y = win.y + 1, yb - 1 do
+        put(x1, y, "L")
+        put(x2, y, "R")
+    end
+    for x = win.x, x2 - 1 do put(x, yb, "B") end
+    put(x1, yb, "BL")
+    put(x2, yb, "BR")
+end
+
+-- pierwszy wiersz plotna (od 1) pod komorka ramki w wierszu ekranu y
+local function firstRow(win, y, kind)
+    if INNER[kind][3] then return (y - win.y - 1) * pixel.FH + 1 end
+    return (win.h - 1) * pixel.FH + 1
+end
+
+-- podpis komorki (wiersz ekranu przerysowany, gdy zmienia sie krawedz plotna)
+function PAL.edgeSig(x, y, e)
+    local win, kind = e[1], e[2]
+    local c = win.canvas
+    local m = PAL.maps[c]
+    local r1 = firstRow(win, y, kind)
+    local ver = c:changed(r1, r1 + (INNER[kind][3] and pixel.FH or 6) - 1)
+    return "e" .. x .. kind .. win.pid .. ":" .. tostring(ver) .. ":" .. c.w .. "x" .. c.h
+        .. tostring(c:view()) .. tostring(m and m.pix)
+end
+
+-- wpisuje piksele plotna w wewnetrzne polowy komorek xs wiersza ekranu y
+function PAL.applyEdges(out, y, xs)
+    local FW, FH = pixel.FW, pixel.FH
+    local erow = PAL.edges[y]
+    for _, x in ipairs(xs) do
+        local e = erow[x]
+        local win, kind = e[1], e[2]
+        local c = win.canvas
+        local rows = c:view()
+        local m = PAL.maps[c]
+        local map = m and m.pix
+        local spec = INNER[kind]
+        local c0, c1 = spec[1], spec[2]
+        local padX = c.padX or 0
+        -- kolumna plotna pod lewa kolumna c0 komorki
+        local sx = padX + (x - win.x) * FW + c0
+        local r1 = firstRow(win, y, kind)
+        local a = (x - 1) * FW
+        local n = c1 - c0 + 1
+        for r = 1, spec[3] and FH or 6 do
+            local src = rows[r1 + r - 1]
+            if src and sx >= 0 and sx + n <= #src then
+                local seg = src:sub(sx + 1, sx + n)
+                if map then seg = seg:gsub(".", map) end
+                local line = out[r]
+                out[r] = line:sub(1, a + c0) .. seg .. line:sub(a + c1 + 2)
+            end
+        end
+    end
+end
+end
+
 local function drawContent(win)
     local cw, ch = win.buf.getSize()
     if isGraphical(win) and pixelOn then
         local c = win.canvas
         local rows = c:view()
         local FW, FH = pixel.FW, pixel.FH
+        local ox = c.padX or 0
         local function at(px, py)
             local r = rows[py + 1]
-            return PAL.nearestHex(c, r and r:byte(px + 1) or 15)
+            return PAL.nearestHex(c, r and r:byte(px + ox + 1) or 15)
         end
         local blank, black = string.rep(" ", cw), string.rep("f", cw)
         for row = 1, ch do
@@ -1684,6 +1781,7 @@ local function colorsFor(theme)
         for i = pal.first, pal.last do PAL.icons.palette[i] = nil end
         PAL.icons.palVersion = PAL.icons.palVersion + 1
         pal:reset()
+        if bar.pm then bar.pm.reset() end
     end
     if bar.C then return bar.C end
     local spec = BAR_COLORS[theme]
@@ -1934,12 +2032,14 @@ end
 
 local function drawMenu()
     local m = menu
+    -- tryb graficzny: menu w pikselach (sklada je flushPixels)
+    if m.P then return bar.pm.render(m) end
     local y = m.y
     if m.header then
         frame.setCursorPos(m.x, y)
         frame.setBackgroundColor(T.menuHeader)
         frame.setTextColor(T.menuHeaderText)
-        frame.write(ui.pad(" " .. m.header, m.w))
+        frame.write(ui.pad(" " .. ui.ascii(m.header), m.w))
         y = y + 1
     end
     for i, it in ipairs(m.items) do
@@ -1952,7 +2052,7 @@ local function drawMenu()
             local sel = m.sel == i
             frame.setBackgroundColor(sel and T.menuSel or T.menu)
             frame.setTextColor(it.disabled and T.menuDisabled or (sel and T.menuSelText or T.menuText))
-            local label = "   " .. it.label
+            local label = "   " .. ui.ascii(it.label)
             if it.sub then label = ui.pad(label, m.w - 2) .. "\16" end
             frame.write(ui.pad(label, m.w))
             if it.color then
@@ -2061,6 +2161,7 @@ local function setPixelMode(on)
         PX.real.setGraphicsMode(2)
         resetPalette()
         lastSig, PAL.key, PAL.hw, PAL.maps = {}, nil, {}, {}
+        PAL.hwGen = PAL.hwGen + 1
     else
         resetPalette()
         -- kolory 16-255 jak po starcie CraftOS-PC (czarne) - dla kolejnych programow
@@ -2100,7 +2201,11 @@ function allocatePalette()
         local c = win.canvas
         if c and not win.minimized and next(c.palette) then list[#list + 1] = c end
     end
-    if focused and not overlay then add(focused) end
+    if overlay then
+        add(overlay)              -- ekran logowania (graficzny) - caly ekran
+    elseif focused then
+        add(focused)
+    end
     -- kolory ikon pikselowych pulpitu: zaraz po aktywnym oknie
     if not PAL.icons and registry then
         local pal = {}
@@ -2190,12 +2295,45 @@ function allocatePalette()
         if not h or not sameRGB(h, p) then
             PX.real_setPalette(s, p[1], p[2], p[3])
             PAL.hw[s] = { p[1], p[2], p[3] }
+            PAL.hwGen = PAL.hwGen + 1
         end
     end
     if changed then
         PAL.gen = PAL.gen + 1
         lastSig = {}
     end
+end
+
+--[[ Kolor posredni w prawdziwej palecie: piksel ekranu under (indeks
+     0-255) zmieszany z kolorem hex (0xRRGGBB) w proporcji t (0-1) ->
+     najblizszy kolor palety. Do wygladzania brzegow i cieni menu. ]]
+local cache, cacheGen = {}, nil
+local Rr, Gg, Bb = {}, {}, {}
+function PAL.blend(under, hex, t)
+    if cacheGen ~= PAL.hwGen then
+        cache, cacheGen = {}, PAL.hwGen
+        for s = 0, 255 do
+            local p = (s < 16 and { pixel.unpackRGB(pixel.DEFAULT_PALETTE[s]) }) or PAL.hw[s] or BLACK_RGB
+            Rr[s], Gg[s], Bb[s] = p[1], p[2], p[3]
+        end
+    end
+    local tq = math.floor(t * 32 + 0.5)
+    local key = (under * 33 + tq) * 16777216 + hex
+    local v = cache[key]
+    if v then return v end
+    local f = tq / 32
+    local ur, ug, ub = Rr[under] or 0, Gg[under] or 0, Bb[under] or 0
+    local r = ur + ((math.floor(hex / 65536) % 256) / 255 - ur) * f
+    local g = ug + ((math.floor(hex / 256) % 256) / 255 - ug) * f
+    local b = ub + ((hex % 256) / 255 - ub) * f
+    local best, bd = under, math.huge
+    for s = 0, 255 do
+        local dr, dg, db = Rr[s] - r, Gg[s] - g, Bb[s] - b
+        local d = dr * dr * 3 + dg * dg * 4 + db * db * 2
+        if d < bd then best, bd = s, d end
+    end
+    cache[key] = best
+    return best
 end
 end
 
@@ -2205,6 +2343,7 @@ end
 -- Nowa klatka: cala powierzchnia to pulpit (desktop = true: tlo przezroczyste,
 -- widac tapete) albo nieprzezroczysty tekst (ekran logowania).
 local function beginLayers(desktop)
+    PAL.edges = {}
     for y = 1, H do
         owner[y], shadeAt[y], outlineAt[y], spriteAt[y] = {}, {}, {}, {}
         local row = {}
@@ -2389,7 +2528,7 @@ local function flushPixels()
                         local py = (y - win.y - 1) * pixel.FH
                         spans[#spans + 1] = {
                             x1 = x, x2 = x2, rows = c:view(), map = m and m.pix,
-                            px = (x - win.x) * pixel.FW, py = py,
+                            px = (x - win.x) * pixel.FW + (c.padX or 0), py = py,
                         }
                         parts[#parts + 1] = win.pid .. ":" .. tostring(c:changed(py + 1, py + pixel.FH)) .. ":"
                             .. x .. ":" .. x2 .. ":" .. (x - win.x) .. ":" .. (y - win.y) .. ":" .. tostring(c:view())
@@ -2425,17 +2564,36 @@ local function flushPixels()
                 end
             end
             if useClear then parts[#parts + 1] = backKey end
+            -- ramki okien graficznych (wewnetrzna polowa = piksele okna)
+            local edgeXs
+            local erow = PAL.edges and PAL.edges[y]
+            if erow and next(erow) then
+                for xx = 1, W do
+                    local e = erow[xx]
+                    if e then
+                        edgeXs = edgeXs or {}
+                        edgeXs[#edgeXs + 1] = xx
+                        parts[#parts + 1] = PAL.edgeSig(xx, y, e)
+                    end
+                end
+            end
             local curX, curC
             if cx and cy == y then
                 curX, curC = cx, HEXIDX[HEX[ccolor]]
                 parts[#parts + 1] = "k" .. cx .. ":" .. curC
             end
+            -- menu w pikselach (z cieniem) nad wszystkim
+            local mp = menu and menu.P
+            if mp and (y < mp.r1 or y > mp.r2) then mp = nil end
+            if mp then parts[#parts + 1] = "M" .. tostring(mp) .. (mp.sig or "") .. ":" .. PAL.hwGen end
             local sig = table.concat(parts, "|")
             if sig ~= lastSig[y] then
                 opts.py = (y - 1) * pixel.FH
                 opts.clear, opts.shade, opts.outline, opts.cmap = useClear, useShade, useOutline, cmap
                 local out = PX.renderer:row(t, f, b, spans, curX, curC, opts)
                 if sprites then overlaySprites(out, y, sprites) end
+                if edgeXs then PAL.applyEdges(out, y, edgeXs) end
+                if mp then bar.pm.composite(menu, out, y, pixel.FH, W * pixel.FW, bar.lut(), PAL.blend) end
                 PX.real.drawPixels(0, (y - 1) * pixel.FH, out)
                 lastSig[y] = sig
             end
@@ -2576,6 +2734,31 @@ end
 local function composeOverlay()
     if PX then setPixelMode(true) end
     bar.on = false
+    if pixelOn and overlay and isGraphical(overlay) then
+        -- ekran logowania w trybie graficznym: jego plotno na caly ekran
+        allocatePalette()
+        local c = overlay.canvas
+        local rows = c:view()
+        local m = PAL.maps[c]
+        local map = m and m.pix
+        local FH = pixel.FH
+        local blank = string.rep("\15", W * pixel.FW)
+        for y = 1, H do
+            local sig = "ov|" .. tostring(c:changed((y - 1) * FH + 1, y * FH)) .. "|" .. tostring(rows) .. "|"
+                .. tostring(map) .. "|" .. PAL.gen .. "|" .. c.w
+            if sig ~= lastSig[y] then
+                local out = {}
+                for r = 1, FH do
+                    local src = rows[(y - 1) * FH + r] or blank
+                    if map then src = src:gsub(".", map) end
+                    out[r] = src
+                end
+                PX.real.drawPixels(0, (y - 1) * FH, out)
+                lastSig[y] = sig
+            end
+        end
+        return
+    end
     fillScreen("f")
     if overlay then
         local _, ch = overlay.buf.getSize()
@@ -2633,7 +2816,10 @@ function wm.compose()
     for _, win in ipairs(windows) do
         if not win.minimized then
             drawWindow(win)
-            if pixelOn then coverWindow(win) end
+            if pixelOn then
+                coverWindow(win)
+                if isGraphical(win) and not win.maximized then PAL.addEdges(win) end
+            end
         end
     end
     if iconDrag and iconDrag.moved then drawIcon(iconDrag.item, wp, { iconDrag.x, iconDrag.y }) end
@@ -2648,7 +2834,45 @@ end
 -- ---------------------------------------------------------------------
 -- Menu (Start, sesja, pulpit, ikona, okno)
 -- ---------------------------------------------------------------------
-local function openMenu(kind, x, y, items, header)
+--[[ Otwiera menu. x, y - komorka (tryb tekstowy); opts: anchor - polozenie
+     w pikselach (gui/menus.lua: at / above / side), sub - drugi wiersz karty
+     uzytkownika. Bez anchor menu podreczne otwiera sie w miejscu klikniecia. ]]
+local function openMenu(kind, x, y, items, header, opts)
+    opts = opts or {}
+    if pixelOn and bar.pm then
+        local FW, FH = pixel.FW, pixel.FH
+        local m = { kind = kind, items = items, header = header, sub = opts.sub, anchor = opts.anchor }
+        if not m.anchor then m.anchor = { at = bar.clickAt or { (x - 1) * FW, (y - 1) * FH } } end
+        local top = (H - bar.h) * FH
+        if kind ~= "start" then
+            -- za dlugie menu: reszta pozycji w podmenu "Wiecej"
+            local k = bar.pm.fitCount(m, top - 6)
+            if k then
+                local head, rest = {}, {}
+                for i = 1, k do head[i] = items[i] end
+                for i = k + 1, #items do
+                    if items[i] ~= "-" or (#rest > 0 and i < #items) then rest[#rest + 1] = items[i] end
+                end
+                if head[#head] == "-" then head[#head] = nil end
+                head[#head + 1] = { label = "Więcej", sub = true, action = function(pm, _, zone)
+                    openMenu("context", 1, 1, rest, nil, {
+                        anchor = zone and { side = { x = zone.x2 + 6, y = zone.y1 - 4, x0 = pm.P.x - 2 } },
+                    })
+                end }
+                m.items = head
+            end
+        end
+        local shadow = shadowsOn() and (ui.themeName == "dark" and 0.55 or 0.3) or nil
+        local P = bar.pm.build(m, { w = W * FW, top = top, shadow = shadow })
+        P.r1, P.r2 = bar.pm.rows(m, FH)
+        m.x, m.y = math.floor(P.x / FW) + 1, math.floor(P.y / FH) + 1
+        m.w = math.floor((P.x + P.w - 1) / FW) + 2 - m.x
+        m.h = math.floor((P.y + P.h - 1) / FH) + 2 - m.y
+        menu = m
+        bar.clickAt = nil
+        invalidate()
+        return
+    end
     -- za dlugie menu: reszta pozycji w podmenu "Wiecej"
     local maxRows = H - bar.h - (header and 1 or 0)
     if #items > maxRows then
@@ -2661,9 +2885,9 @@ local function openMenu(kind, x, y, items, header)
         end }
         items = head
     end
-    local w = header and (#header + 3) or 6
+    local w = header and (#ui.ascii(header) + 3) or 6
     for _, it in ipairs(items) do
-        if it ~= "-" then w = math.max(w, #it.label + (it.sub and 7 or 5)) end
+        if it ~= "-" then w = math.max(w, #ui.ascii(it.label) + (it.sub and 7 or 5)) end
     end
     w = math.min(w, W)
     local h = #items + (header and 1 or 0)
@@ -2682,30 +2906,70 @@ local function closeMenu()
     invalidate()
 end
 
-local function sessionMenu(x, y)
+-- Polozenie menu nad elementem paska zadan (tryb graficzny).
+local function aboveBar(it, right)
+    if not (pixelOn and it) then return nil end
+    return { above = { x1 = it.x1, x2 = it.x2, y = (H - bar.h) * pixel.FH }, right = right }
+end
+
+--[[ Menu sesji (konto, blokada, zasilanie). opts.power - tylko zasilanie
+     (przycisk w menu Start), opts.anchor - polozenie. ]]
+local function sessionMenu(x, y, opts)
     if not session then return end
+    opts = opts or {}
     local root = session.user == "root"
-    openMenu("session", x, y, {
-        { label = "Zablokuj ekran", action = function() wm.lock() end },
-        { label = "Przelacz uzytkownika", action = function() wm.switchUser() end },
-        { label = "Wyloguj", action = function() wm.logout() end },
-        "-",
-        { label = "Uruchom ponownie", action = function() kernel.shutdown("reboot") end },
-        { label = "Wylacz komputer", action = function() kernel.shutdown("shutdown") end },
-        { label = root and "Wyjdz do CraftOS" or "Wyjdz do CraftOS...", action = function()
+    local power = {
+        { label = "Uruchom ponownie", icon = "refresh", action = function() kernel.shutdown("reboot") end },
+        { label = "Wyłącz komputer", icon = "power", action = function() kernel.shutdown("shutdown") end },
+        { label = root and "Wyjdź do CraftOS" or "Wyjdź do CraftOS...", icon = "prompt", action = function()
             if root then
                 kernel.shutdown("exit")
             else
                 openSystem("sudo", { "exit" }, { title = "Haslo roota", w = 36, h = 10, center = true })
             end
         end },
-    }, session.user)
+    }
+    if opts.power then return openMenu("context", x, y, power, nil, opts) end
+    local items = {
+        { label = "Zablokuj ekran", icon = "lock", action = function() wm.lock() end },
+        { label = "Przełącz użytkownika", icon = "users", action = function() wm.switchUser() end },
+        { label = "Wyloguj", icon = "logout", action = function() wm.logout() end },
+        "-",
+    }
+    for _, it in ipairs(power) do items[#items + 1] = it end
+    opts.sub = root and "Administrator" or "Konto użytkownika"
+    openMenu("session", x, y, items, session.user, opts)
 end
 
 local function startMenu()
     -- nowe aplikacje widac bez ponownego logowania
     if scanApps(session) then layoutIcons(session) end
+    local function run()
+        for _, win in ipairs(windows) do
+            if win.app == "run" and byPid[win.pid] then return focusWin(win) end
+        end
+        openSystem("run", {}, { title = "Uruchom", app = "run", w = 34, h = 8 })
+    end
     local items = {}
+    if pixelOn and bar.pm then
+        -- menu Start w pikselach: szukanie, siatka aplikacji, stopka
+        for _, app in ipairs(apps) do
+            if app.menu ~= false then
+                local id = app.id
+                items[#items + 1] = { label = app.name, short = app.label, app = app,
+                    action = function() wm.launchApp(id) end }
+            end
+        end
+        local st = bar.items[1]
+        items[#items + 1] = { foot = "user", label = session.user, hint = "Konto i sesja", action = function()
+            sessionMenu(1, 1, { anchor = aboveBar(st) })
+        end }
+        items[#items + 1] = { foot = "run", icon = "prompt", label = "Uruchom...", action = run }
+        items[#items + 1] = { foot = "power", icon = "power", label = "Zasilanie", action = function(_, _, zone)
+            sessionMenu(1, 1, { power = true, anchor = aboveBar(zone and { x1 = zone.x1, x2 = zone.x2 } or st, true) })
+        end }
+        return openMenu("start", 1, 1, items, nil, { anchor = aboveBar(st) })
+    end
     for _, app in ipairs(apps) do
         if app.menu ~= false then
             local id = app.id
@@ -2713,12 +2977,7 @@ local function startMenu()
         end
     end
     items[#items + 1] = "-"
-    items[#items + 1] = { label = "Uruchom...", action = function()
-        for _, win in ipairs(windows) do
-            if win.app == "run" and byPid[win.pid] then return focusWin(win) end
-        end
-        openSystem("run", {}, { title = "Uruchom", app = "run", w = 34, h = 8 })
-    end }
+    items[#items + 1] = { label = "Uruchom...", action = run }
     items[#items + 1] = { label = "Sesja", sub = true, action = function(m, row)
         sessionMenu(m.x + m.w, row)
     end }
@@ -2734,20 +2993,20 @@ end
 local function desktopMenu(x, y)
     local dir = session.desktopDir
     openMenu("context", x, y, {
-        { label = "Nowy plik...", action = function() fileDialog("newfile", dir, "Nowy plik") end },
-        { label = "Nowy folder...", action = function() fileDialog("newdir", dir, "Nowy folder") end },
+        { label = "Nowy plik...", icon = "newfile", action = function() fileDialog("newfile", dir, "Nowy plik") end },
+        { label = "Nowy folder...", icon = "newdir", action = function() fileDialog("newdir", dir, "Nowy folder") end },
         "-",
-        { label = "Terminal", action = function() wm.launchApp("terminal") end },
-        { label = "Pulpit w Plikach", action = function() wm.launchApp("files", { dir }) end },
+        { label = "Terminal", icon = "prompt", action = function() wm.launchApp("terminal") end },
+        { label = "Pokaż pulpit w Plikach", icon = "folder", action = function() wm.launchApp("files", { dir }) end },
         "-",
-        { label = "Tapeta...", disabled = not appById.settings, action = function()
+        { label = "Zmień tapetę...", icon = "picture", disabled = not appById.settings, action = function()
             wm.launchApp("settings", { "look" })
         end },
-        { label = "Uporzadkuj ikony", action = function()
+        { label = "Uporządkuj ikony", icon = "grid", action = function()
             session.config.pos = {}
             layoutIcons(session)
         end },
-        { label = "Ustawienia", disabled = not appById.settings, action = function() wm.launchApp("settings") end },
+        { label = "Ustawienia", icon = "gear", disabled = not appById.settings, action = function() wm.launchApp("settings") end },
     })
 end
 
@@ -2755,9 +3014,9 @@ local function iconMenu(it, x, y)
     if it.app then
         local id = it.app.id
         openMenu("context", x, y, {
-            { label = "Otworz", action = function() wm.launchApp(id) end },
+            { label = "Otwórz", icon = "open", action = function() wm.launchApp(id) end },
             "-",
-            { label = "Usun z pulpitu", action = function()
+            { label = "Usuń z pulpitu", icon = "trash", action = function()
                 session.config.desktop[id] = false
                 saveConfig(session)
                 layoutIcons(session)
@@ -2768,37 +3027,40 @@ local function iconMenu(it, x, y)
     end
     local path = it.file
     openMenu("context", x, y, {
-        { label = "Otworz", action = function() wm.openFile(path) end },
-        { label = "Otworz za pomoca...", action = function() wm.openWith(path) end },
-        { label = "Edytuj", disabled = it.isDir or not (appById.code or appById.editor), action = function()
+        { label = "Otwórz", icon = "open", action = function() wm.openFile(path) end },
+        { label = "Otwórz za pomocą...", action = function() wm.openWith(path) end },
+        { label = "Edytuj", icon = "pencil", disabled = it.isDir or not (appById.code or appById.editor), action = function()
             wm.launchApp(appById.code and "code" or "editor", { path })
         end },
         "-",
-        { label = "Ustaw jako tapete", disabled = it.isDir or not wallpaperLib.EXT[wallpaperLib.ext(path) or ""],
+        { label = "Ustaw jako tapetę", icon = "picture",
+            disabled = it.isDir or not wallpaperLib.EXT[wallpaperLib.ext(path) or ""],
             action = function()
                 local ok, err = api.setWallpaperImage(path)
                 if not ok then wm.notify(err, "error") end
             end },
+        { label = "Zmień nazwę...", icon = "text", action = function() fileDialog("rename", path, "Zmien nazwe") end },
+        { label = "Usuń...", icon = "trash", danger = true, action = function() fileDialog("delete", path, "Usun") end },
         "-",
-        { label = "Zmien nazwe...", action = function() fileDialog("rename", path, "Zmien nazwe") end },
-        { label = "Usun...", action = function() fileDialog("delete", path, "Usun") end },
-        "-",
-        { label = "Pokaz w Plikach", action = function() wm.launchApp("files", { session.desktopDir }) end },
-    }, fitName(it.name, 20))
+        { label = "Pokaż w Plikach", icon = "folder", action = function() wm.launchApp("files", { session.desktopDir }) end },
+    }, pixelOn and it.name or fitName(it.name, 20))
 end
 
-local function windowMenu(win, x, y)
+local function windowMenu(win, x, y, opts)
     openMenu("context", x, y, {
-        { label = win.maximized and "Przywroc" or "Maksymalizuj", action = function() toggleMax(win) end },
-        { label = "Minimalizuj", action = function() minimize(win) end },
+        { label = win.maximized and "Przywróć" or "Maksymalizuj", icon = win.maximized and "restore" or "maximize",
+            action = function() toggleMax(win) end },
+        { label = "Minimalizuj", icon = "minus", action = function() minimize(win) end },
         "-",
-        { label = "Zamknij", action = function() wm.close(win) end },
-        { label = "Zabij proces " .. win.pid, action = function() wm.close(win, true) end },
-    })
+        { label = "Zamknij", icon = "close", action = function() wm.close(win) end },
+        { label = "Zakończ proces " .. win.pid, icon = "xmark", danger = true, action = function() wm.close(win, true) end },
+    }, pixelOn and win.title or nil, opts)
 end
 
-local function menuItemAt(x, y)
+-- Pozycja menu pod komorka x, y (tryb graficzny: piksel px, py).
+local function menuItemAt(x, y, px, py)
     local m = menu
+    if m.P then return bar.pm.hit(m, px, py) end
     if x < m.x or x >= m.x + m.w or y < m.y or y >= m.y + m.h then return nil, false end
     local i = y - m.y + 1 - (m.header and 1 or 0)
     local it = m.items[i]
@@ -2810,13 +3072,25 @@ local function activate(i)
     local m = menu
     local it = m.items[i]
     local row = m.y + i - 1 + (m.header and 1 or 0)
+    local zone = m.P and bar.pm.zoneOf(m, i)
     closeMenu()
-    local ok, err = pcall(it.action, m, row)
+    local ok, err = pcall(it.action, m, row, zone)
     if not ok then wm.notify(err, "error") end
 end
 
 local function menuKey(k)
     local m = menu
+    if m.P then
+        local r, i = bar.pm.key(m, k)
+        if r == "activate" then
+            activate(i)
+        elseif r == "close" then
+            closeMenu()
+        elseif r then
+            invalidate()
+        end
+        return
+    end
     if k == keys.up or k == keys.down then
         local step = k == keys.up and -1 or 1
         local i = m.sel or (step == 1 and 0 or #m.items + 1)
@@ -2874,7 +3148,7 @@ local function postMouse(win, name, button, x, y, px, py)
     if isGraphical(win) then
         local c = win.canvas
         kernel.post(win.pid, name, button,
-            clamp(px - (win.x - 1) * pixel.FW, 0, c.w - 1), clamp(py - win.y * pixel.FH, 0, c.h - 1))
+            clamp(px - (win.x - 1) * pixel.FW + (c.padX or 0), 0, c.w - 1), clamp(py - win.y * pixel.FH, 0, c.h - 1))
     else
         local cw, ch = win.buf.getSize()
         kernel.post(win.pid, name, button, clamp(x - win.x + 1, 1, cw), clamp(y - win.y, 1, ch))
@@ -2892,17 +3166,18 @@ local function onTaskbarClick(button, pos)
     elseif it.kind == "clock" then
         setConfig(session, "clock", cfg.clock == "real" and "game" or "real")
     elseif it.kind == "user" then
-        if menu and menu.kind == "session" then closeMenu() else sessionMenu(cx, H) end
+        if menu and menu.kind == "session" then closeMenu() else sessionMenu(cx, H, { anchor = aboveBar(it, true) }) end
     elseif it.kind == "more" then
         local items = {}
         for _, win in ipairs(taskOrder) do
-            items[#items + 1] = { label = ui.trunc(win.title, 24), action = function() focusWin(win) end }
+            items[#items + 1] = { label = pixelOn and win.title or ui.trunc(win.title, 24),
+                app = pixelOn and win.app and appById[win.app] or nil, action = function() focusWin(win) end }
         end
-        openMenu("context", cx, H, items)
+        openMenu("context", cx, H, items, nil, { anchor = aboveBar(it, true) })
     elseif it.kind == "task" then
         if button == 2 then
             focusWin(it.win)
-            windowMenu(it.win, cx, H)
+            windowMenu(it.win, cx, H, { anchor = aboveBar(it) })
         elseif it.win == focused then
             minimize(it.win)
         else
@@ -2959,9 +3234,11 @@ local function onClick(button, x, y, px, py)
         return
     end
     if not session then return end
+    -- miejsce klikniecia w pikselach: tu otwiera sie menu podreczne
+    bar.clickAt = pixelOn and { px, py } or nil
     -- otwarte menu (lezy nad powiadomieniami)
     if menu then
-        local i, inside = menuItemAt(x, y)
+        local i, inside = menuItemAt(x, y, px, py)
         if inside then
             if i then activate(i) end
             return
@@ -3112,6 +3389,10 @@ local function onScroll(dir, x, y, px, py)
         postMouse(overlay, "mouse_scroll", dir, x, y, px, py)
         return
     end
+    if menu then
+        if menu.P and bar.pm.scroll(menu, dir) then invalidate() end
+        return
+    end
     local win, part = hitTest(x, y)
     if win and part == "content" then
         postMouse(win, "mouse_scroll", dir, x, y, px, py)
@@ -3136,7 +3417,7 @@ local function onMove(name, button, x, y, px, py)
         if bar.on then invalidate() end
     end
     if menu then
-        local i, inside = menuItemAt(x, y)
+        local i, inside = menuItemAt(x, y, px, py)
         local sel = inside and i or nil
         if sel ~= menu.sel or hoverWin then
             menu.sel = sel
@@ -3166,7 +3447,11 @@ local function onKeyboard(ev)
     end
     if not session then return end
     if menu then
-        if ev[1] == "key" then menuKey(ev[2]) end
+        if ev[1] == "key" then
+            menuKey(ev[2])
+        elseif (ev[1] == "char" or ev[1] == "paste") and menu.P and type(ev[2]) == "string" then
+            if bar.pm.char(menu, (ev[2]:gsub("[%c]", ""))) then invalidate() end
+        end
         return
     end
     local win = focused
@@ -3462,6 +3747,51 @@ end
 -- ksztaltu (zaokraglone rogi, awatar), nil/63 = komorka nieprzezroczysta.
 -- Wywoluje tylko proces ekranu logowania; mask = nil wylacza tlo.
 local backdropCache = { key = nil, rows = nil }
+
+--[[ Tryb graficzny: tapeta konta name w pelnej rozdzielczosci ekranu -
+     wiersze bajtow (kolory 0-15). Konto bez obrazka: wbudowana tapeta
+     "gory". Konfiguracje i obrazek czytamy jak pulpit: z uprawnieniami
+     tego uzytkownika. Dla ekranu logowania (tylko programy systemowe). ]]
+function SYS.wallpaperRows(name)
+    if not PX then return nil end
+    name = type(name) == "string" and name or ""
+    local FW, FH = pixel.FW, pixel.FH
+    local img, mode, base, ipath, S = nil, "fill", "b", "", nil
+    if name ~= "" and users.exists(name) then
+        S = { user = name, home = users.home(name) }
+        local ok, data = pcall(loadConfig, S)
+        if ok and type(data) == "table" then
+            local t = THEMES[data.theme or settings.get("iskra.theme")] or THEMES.light
+            base = HEX[data.wallpaper or t.wallpaper] or "9"
+            ipath, mode = data.wallpaperImage or "", data.wallpaperMode or "fill"
+        end
+    end
+    local key = table.concat({ name, tostring(ipath), mode, base, W, H }, "|")
+    if backdropCache.wkey == key then return backdropCache.wrows end
+    if S and ipath ~= "" then
+        local rok, im = pcall(readWallpaper, S, ipath)
+        if rok and im then img = im end
+    end
+    if not img then
+        local h = fs.open(fs.combine(ROOT, "wallpapers/gory.bimg"), "rb")
+        if h then
+            img = wallpaperLib.parse(h.readAll() or "", "bimg")
+            h.close()
+        end
+        mode = "fill"
+    end
+    local ok, rows = pcall(wallpaperLib.renderPixels, img, mode, W * FW, H * FH, base, FW, FH,
+        function(code) return PX.renderer:bitsOf(code) end)
+    if not ok then rows = wallpaperLib.renderPixels(nil, mode, W * FW, H * FH, base, FW, FH) end
+    backdropCache.wkey, backdropCache.wrows = key, rows
+    return rows
+end
+
+-- Tryb graficzny (tekstowy ekran logowania): tapeta konta w pelnej
+-- rozdzielczosci (przyciemniona mapa dim: hex -> hex). mask[y][x]:
+-- 0 = sama tapeta, true = litera na tapecie, 1-62 = maska subpikseli
+-- ksztaltu (zaokraglone rogi, awatar), nil/63 = komorka nieprzezroczysta.
+-- Wywoluje tylko proces ekranu logowania; mask = nil wylacza tlo.
 function SYS.setBackdrop(name, mask, dim)
     local win = byPid[kernel.getpid() or -1]
     if not PX or not win or win ~= overlay then return false end
@@ -3471,40 +3801,18 @@ function SYS.setBackdrop(name, mask, dim)
         return true
     end
     name = type(name) == "string" and name or ""
-    local FW, FH = pixel.FW, pixel.FH
-    local key = table.concat({ "login", name, W, H, tostring(dim) }, "|")
+    local src = SYS.wallpaperRows(name)
+    local key = table.concat({ "login", tostring(backdropCache.wkey), tostring(dim) }, "|")
     if backdropCache.key ~= key then
-        local img, mode, base = nil, "fill", "b"
-        if name ~= "" and users.exists(name) then
-            local S = { user = name, home = users.home(name) }
-            local ok, data = pcall(loadConfig, S)
-            if ok and type(data) == "table" then
-                local t = THEMES[data.theme or settings.get("iskra.theme")] or THEMES.light
-                base = HEX[data.wallpaper or t.wallpaper] or "9"
-                if data.wallpaperImage then
-                    local rok, im = pcall(readWallpaper, S, data.wallpaperImage)
-                    if rok and im then img, mode = im, data.wallpaperMode or "fill" end
-                end
-            end
-        end
-        if not img then
-            -- konto bez obrazka: wbudowana tapeta "gory" (jak w trybie tekstowym)
-            local h = fs.open(fs.combine(ROOT, "wallpapers/gory.bimg"), "rb")
-            if h then
-                img = wallpaperLib.parse(h.readAll() or "", "bimg")
-                h.close()
-            end
-            mode = "fill"
-        end
-        local ok, rows = pcall(wallpaperLib.renderPixels, img, mode, W * FW, H * FH, base, FW, FH,
-            function(code) return PX.renderer:bitsOf(code) end)
-        if not ok then rows = wallpaperLib.renderPixels(nil, mode, W * FW, H * FH, base, FW, FH) end
+        local rows = {}
         if type(dim) == "table" then
             local map = {}
             for k, v in pairs(dim) do
                 if HEXIDX[k] and HEXIDX[v] then map[string.char(HEXIDX[k])] = string.char(HEXIDX[v]) end
             end
-            for i = 1, #rows do rows[i] = rows[i]:gsub(".", map) end
+            for i = 1, #src do rows[i] = src[i]:gsub(".", map) end
+        else
+            for i = 1, #src do rows[i] = src[i] end
         end
         backdropCache.key, backdropCache.rows = key, rows
     end
@@ -3575,11 +3883,31 @@ function wm.setup(ctx)
         if ctx.pui then
             bar.pui, bar.h = ctx.pui, 2
             bar.font = ctx.pui.font(fontData)
-            bar.pal = ctx.pui.palette(160, 205, function(i, hex)
+            bar.pal = ctx.pui.palette(100, 205, function(i, hex)
                 PAL.icons.palette[i] = { pixel.unpackRGB(hex) }
                 PAL.icons.palVersion = PAL.icons.palVersion + 1
             end)
             for i, v in pairs(registry.ICON_PALETTE or {}) do bar.pal:define(i, v) end
+            -- menu pulpitu w pikselach (gui/menus.lua)
+            if ctx.menus then
+                bar.pm = ctx.menus
+                bar.pm.setup {
+                    pui = ctx.pui, font = bar.font, pal = bar.pal,
+                    theme = function() return (ui.themeName == "dark") and "dark" or "light" end,
+                    colorIndex = function(c) return c and HEXIDX[HEX[c]] end,
+                    appIcon = function(app)
+                        local px = app and app.pixelIcon
+                        if not px then return nil end
+                        bar.mini = bar.mini or setmetatable({}, { __mode = "k" })
+                        local m = bar.mini[px]
+                        if not m then
+                            m = bar.pui.minify(px, 2)
+                            bar.mini[px] = m
+                        end
+                        return m
+                    end,
+                }
+            end
         end
     end
 

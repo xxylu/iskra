@@ -62,18 +62,25 @@ Canvas.__index = Canvas
 
 local BLACK = string.char(15)
 
--- cw, ch - rozmiar okna w znakach
-function pixel.canvas(cw, ch)
-    local c = setmetatable({ mode = 0, w = cw * FW, h = ch * FH, rows = {}, palette = {},
-        version = 0, palVersion = 0, frozen = false, stamp = 0, rowStamp = {} }, Canvas)
+--[[ cw, ch - rozmiar okna w znakach; padX, padB - dodatkowe piksele
+     plotna z bokow (z kazdej strony) i od dolu: okno bez maksymalizacji
+     rysuje tez w wewnetrznej polowie komorek swojej ramki (pulpit wkleja
+     tam te piksele), wiec plotno jest o pol komorki wieksze. ]]
+function pixel.canvas(cw, ch, padX, padB)
+    padX, padB = padX or 0, padB or 0
+    local c = setmetatable({ mode = 0, w = cw * FW + 2 * padX, h = ch * FH + padB, padX = padX, padB = padB,
+        rows = {}, palette = {}, version = 0, palVersion = 0, frozen = false, stamp = 0, rowStamp = {} }, Canvas)
     local line = string.rep(BLACK, c.w)
     for y = 1, c.h do c.rows[y] = line end
     return c
 end
 
-function Canvas:resize(cw, ch)
-    local w, h = cw * FW, ch * FH
-    if w == self.w and h == self.h then return end
+-- Zwraca true, gdy rozmiar plotna sie zmienil.
+function Canvas:resize(cw, ch, padX, padB)
+    padX, padB = padX or self.padX or 0, padB or self.padB or 0
+    local w, h = cw * FW + 2 * padX, ch * FH + padB
+    self.padX, self.padB = padX, padB
+    if w == self.w and h == self.h then return false end
     local rows = {}
     for y = 1, h do
         local old = self.rows[y] or ""
@@ -87,6 +94,7 @@ function Canvas:resize(cw, ch)
     self.version = self.version + 1
     self.stamp = self.stamp + 1
     for y = 1, h do self.rowStamp[y] = self.stamp end
+    return true
 end
 
 -- Znacznik zmian wierszy y1..y2 (od 1) - kompozytor przerysowuje tylko
