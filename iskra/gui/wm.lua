@@ -131,7 +131,6 @@ local THEMES = {
         task = colors.gray, taskText = colors.white,
         taskActive = colors.lightGray, taskActiveText = colors.black,
         taskMinText = colors.lightGray,
-        user = colors.gray, userText = colors.yellow,
         clock = colors.black, clockText = colors.white,
         titleActive = colors.blue, titleActiveText = colors.white,
         titleInactive = colors.lightGray, titleInactiveText = colors.gray,
@@ -150,7 +149,6 @@ local THEMES = {
         task = colors.black, taskText = colors.lightGray,
         taskActive = colors.lightGray, taskActiveText = colors.black,
         taskMinText = colors.gray,
-        user = colors.gray, userText = colors.yellow,
         clock = colors.black, clockText = colors.white,
         titleActive = colors.blue, titleActiveText = colors.white,
         titleInactive = colors.gray, titleInactiveText = colors.lightGray,
@@ -1852,7 +1850,7 @@ function bar.drawPixel()
     local theme = (ui.themeName == "dark") and "dark" or "light"
     local C = colorsFor(theme)
 
-    -- uklad (w pikselach): Start | okna ... | uzytkownik | zegar
+    -- uklad (w pikselach): Start | okna ... | zegar (konto - w menu Start)
     local items = {}
     local startLabel = W >= 30 and "Start" or nil
     local sw = startLabel and (9 + 7 + 5 + F:width(startLabel, true) + 10) or 25
@@ -1860,14 +1858,7 @@ function bar.drawPixel()
     bar.clock = clockString()
     local clock = { kind = "clock", key = "clock", x2 = BW - 4 }
     clock.x1 = clock.x2 - (F:width(bar.clock) + 16) + 1
-    local user = nil
-    if W >= 30 then
-        local name = session.user
-        if W < 40 then name = name:sub(1, 1):upper() end
-        user = { kind = "user", key = "user", x2 = clock.x1 - 3, name = name }
-        user.x1 = user.x2 - (8 + 7 + 5 + F:width(name) + 9) + 1
-    end
-    local left, right = items[1].x2 + 8, (user and user.x1 or clock.x1) - 8
+    local left, right = items[1].x2 + 8, clock.x1 - 8
     local n, gap = #taskOrder, 3
     if n > 0 then
         local avail = right - left + 1
@@ -1885,7 +1876,6 @@ function bar.drawPixel()
         end
         if shown < n then items[#items + 1] = { kind = "more", key = "more", x1 = x, x2 = x + 23, n = n - shown } end
     end
-    if user then items[#items + 1] = user end
     items[#items + 1] = clock
     bar.items = items
 
@@ -1945,11 +1935,6 @@ function bar.drawPixel()
             if hov then hoverBox(S, C, it) end
             local label = "+" .. it.n
             S:text(F, it.x1 + math.floor((w - F:width(label, true)) / 2), TY, label, C.text, true)
-        elseif it.kind == "user" then
-            local open = menu and menu.kind == "session"
-            if open then hoverBox(S, C, it, C.open) elseif hov then hoverBox(S, C, it) end
-            S:symbol("person", it.x1 + 8, TY, C.sub)
-            S:text(F, it.x1 + 8 + 7 + 5, TY, it.name, C.text)
         elseif it.kind == "clock" then
             if hov then hoverBox(S, C, it) end
             S:text(F, it.x1 + 8, TY, bar.clock, C.text)
@@ -1986,7 +1971,7 @@ local function drawTaskbar()
     frame.setBackgroundColor((menu and menu.kind == "start") and T.startOpen or T.start)
     frame.setTextColor(T.startText)
     frame.write(label)
-    -- zegar i uzytkownik
+    -- zegar (konto i sesja - w menu Start)
     bar.clock = clockString()
     local clock = " " .. bar.clock .. " "
     local clockX = W - #clock + 1
@@ -1994,19 +1979,10 @@ local function drawTaskbar()
     frame.setBackgroundColor(T.clock)
     frame.setTextColor(T.clockText)
     frame.write(clock)
-    local name = session.user
-    if W < 40 then name = name:sub(1, 1) end
-    local userLabel = " \2 " .. name .. " "
-    if W < 30 then userLabel = "" end -- waski ekran: sesja tylko w menu Start
-    local userX = clockX - #userLabel
-    frame.setCursorPos(userX, H)
-    frame.setBackgroundColor((menu and menu.kind == "session") and T.taskActive or T.user)
-    frame.setTextColor((menu and menu.kind == "session") and T.taskActiveText or T.userText)
-    frame.write(userLabel)
     -- przyciski okien (gdy sie nie mieszcza - ostatni przycisk "+N" z lista)
     local n = #taskOrder
     local x = #label + 2
-    local avail = userX - 1 - x
+    local avail = clockX - 1 - x
     local shown = n
     local bw = n > 0 and math.min(14, math.floor((avail + 1) / n) - 1) or 0
     if n > 0 and bw < 5 then
@@ -2036,7 +2012,6 @@ local function drawTaskbar()
         frame.write(more)
         items[#items + 1] = { kind = "more", key = "more", x1 = x, x2 = x + bw - 1, n = n - shown }
     end
-    if userLabel ~= "" then items[#items + 1] = { kind = "user", key = "user", x1 = userX, x2 = clockX - 1 } end
     items[#items + 1] = { kind = "clock", key = "clock", x1 = clockX, x2 = W }
     bar.items = items
 end
@@ -3212,8 +3187,6 @@ local function onTaskbarClick(button, pos)
         if menu and menu.kind == "start" then closeMenu() else startMenu() end
     elseif it.kind == "clock" then
         setConfig(session, "clock", cfg.clock == "real" and "game" or "real")
-    elseif it.kind == "user" then
-        if menu and menu.kind == "session" then closeMenu() else sessionMenu(cx, H, { anchor = aboveBar(it, true) }) end
     elseif it.kind == "more" then
         local items = {}
         for _, win in ipairs(taskOrder) do
@@ -3296,7 +3269,7 @@ local function onClick(button, x, y, px, py)
         -- otworzyl - tez (bez ponownego otwierania)
         if y <= H - bar.h then return end
         local it = bar.itemAt(pixelOn and px or x)
-        if it and ((kind == "start" and it.kind == "start") or (kind == "session" and it.kind == "user")) then
+        if it and (kind == "start" and it.kind == "start") then
             return
         end
     end
