@@ -1,17 +1,7 @@
-1.0.7 Vanguard
+1.0.8 Vanguard
 
-Instalator: install.lua pobiera system z GitHuba, tworzy konto użytkownika i roota, pozwala wybrać ustawienia (motyw, zegar, skala ekranu, etykieta, autostart) i aplikacje. Na komputerze z Iskra OS może tylko podmienić pliki systemowe albo zrobić czystą instalację. Po instalacji usuwa się sam, a po przerwaniu sprząta pliki tymczasowe.
+Nowa nazwa systemu: NexiOS (dawniej Iskra OS). Konta, pliki i ustawienia zostają bez zmian, a system nadal uruchamia polecenie iskra.
 
-Ustawienia > Aplikacje: instalowanie aplikacji z repozytorium i odinstalowywanie. Aplikacji systemowych nie można odinstalować, ale można je zainstalować ponownie. Niezainstalowane są wyszarzone, a aplikacje spoza repozytorium oznaczone jako zewnętrzne.
+Nowe ramki okien w trybie graficznym: zaokrąglone rogi, pasek tytułu w kolorach motywu systemu, tytuł na środku i miękki cień.
 
-Kosz na pulpicie i w Plikach: usunięte pliki trafiają do kosza, skąd można je przywrócić albo usunąć na zawsze. Pliki można przeciągać na ikonę kosza, a Shift+Delete usuwa od razu.
-
-Ustawienia: System, Aplikacje i Uaktualnienia na górze listy, potem Użytkownicy.
-
-Ustawienia > Ekran: rozdzielczość, skala 100-150%, monitory i kopia pulpitu na monitorze.
-
-Ustawienia > Uaktualnienia: sprawdzanie i instalacja nowej wersji z GitHuba. Uaktualnienie nie zmienia kont, plików użytkowników, autostartu ani odinstalowanych aplikacji.
-
-Okno Uruchom, okna systemowe i powiadomienia rysowane w pikselach. Menedżer zadań pokazuje obciążenie CPU i opóźnienie procesów, a Pliki i O systemie - zajęte miejsce na dysku.
-
-Repozytorium zawiera tylko pliki systemu - bez kont i plików użytkowników.
+Przyciski okna jak w macOS: po lewej stronie, w kolejności zamknij (czerwony), minimalizuj (żółty), maksymalizuj (zielony). Są większe, a po najechaniu kursorem pokazują symbole akcji. Tak samo w trybie tekstowym.
