@@ -1051,8 +1051,9 @@ function Field:draw(kit, S, x, y, w, focused, blink, bg)
     if full - self.off < inner then self.off = max(0, full - inner) end
     local old = S:clip(x + 4, y + 2, w - 8, h - 4)
     local tx = x + 6 - self.off
-    if self.text == "" and self.placeholder and not focused then
-        S:text(F, x + 6, y + 5, self.placeholder, th.sub)
+    if self.text == "" and self.placeholder then
+        -- jak w macOS: szary napis widac, dopoki nic nie wpisano (kursor przed nim)
+        S:text(F, x + 6 + (focused and 2 or 0), y + 5, self.placeholder, th.sub)
     elseif self.mask then
         local n = #F:each(self.text)
         for i = 0, n - 1 do S:symbol("dot", tx + i * 6, y + 6, th.text) end

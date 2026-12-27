@@ -2948,7 +2948,9 @@ local function startMenu()
         for _, win in ipairs(windows) do
             if win.app == "run" and byPid[win.pid] then return focusWin(win) end
         end
-        openSystem("run", {}, { title = "Uruchom", app = "run", w = 34, h = 8 })
+        -- w pikselach: pole z lista podpowiedzi (system/run.lua), na srodku ekranu
+        local px = PX ~= nil
+        openSystem("run", {}, { title = "Uruchom", app = "run", w = px and 40 or 34, h = px and 10 or 8, center = px })
     end
     local items = {}
     if pixelOn and bar.pm then
