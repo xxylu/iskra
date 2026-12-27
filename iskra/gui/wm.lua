@@ -111,10 +111,12 @@ local function cover(x1, y1, x2, y2, v)
     for y = math.max(1, y1), math.min(H, y2) do
         local row, spr = owner[y], spriteAt[y]
         local edg = PAL.edges and PAL.edges[y]
+        local chr = PAL.ch and PAL.ch[y]
         for x = math.max(1, x1), math.min(W, x2) do
             row[x] = v
             if spr then spr[x] = nil end
             if edg then edg[x] = nil end
+            if chr then chr[x] = nil end
         end
     end
 end
@@ -122,6 +124,13 @@ end
 local function coverWindow(win)
     if win.maximized then
         cover(win.x, win.y, win.x + win.w - 1, win.y, false)
+    elseif PAL.fr then
+        -- ramka w pikselach (gui/frames.lua): komorki rogow okna nie sa
+        -- przykryte - zaokraglony rog lezy na tym, co pod oknem
+        local x1, x2, yb = win.x - 1, win.x + win.w, win.y + win.h
+        cover(win.x, win.y, x2 - 1, win.y, false)
+        cover(x1, win.y + 1, x2, yb - 1, false)
+        cover(win.x, yb, x2 - 1, yb, false)
     else
         cover(win.x - 1, win.y, win.x + win.w, win.y + win.h, false)
     end
@@ -1566,10 +1575,13 @@ local function putFrameCell(x, y, px, fc)
 end
 
 local function border(win, color)
+    -- ramka w pikselach (gui/frames.lua): pasek tytulu, rogi i cien rysuje ona,
+    -- tu zostaja tylko wewnetrzne polowki komorek bokow i dolu
+    local px = pixelOn and PAL.fr ~= nil
     local fc = HEX[color]
     local x1, x2, yb = win.x - 1, win.x + win.w, win.y + win.h
     local last = math.min(yb - 1, H - bar.h)
-    for y = math.max(1, win.y), last do
+    for y = math.max(1, px and win.y + 1 or win.y), last do
         local a = cellAt(win.x, y)          -- pierwsza kolumna okna
         putFrameCell(x1, y, { fc, a[1], fc, a[3], fc, a[5] }, fc)
         local b = cellAt(x2 - 1, y)         -- ostatnia kolumna okna
@@ -1580,13 +1592,15 @@ local function border(win, color)
             local c = cellAt(x, yb - 1)     -- ostatni wiersz okna
             putFrameCell(x, yb, { c[5], c[6], c[5], c[6], fc, fc }, fc)
         end
-        local a = cellAt(win.x, yb - 1)
-        putFrameCell(x1, yb, { fc, a[5], fc, a[5], fc, fc }, fc)
-        local b = cellAt(x2 - 1, yb - 1)
-        putFrameCell(x2, yb, { b[6], fc, b[6], fc, fc, fc }, fc)
+        if not px then
+            local a = cellAt(win.x, yb - 1)
+            putFrameCell(x1, yb, { fc, a[5], fc, a[5], fc, fc }, fc)
+            local b = cellAt(x2 - 1, yb - 1)
+            putFrameCell(x2, yb, { b[6], fc, b[6], fc, fc, fc }, fc)
+        end
     end
     -- cien (pol komorki, przesuniety o jeden wiersz/kolumne) - poza ramka
-    if shadowsOn() then
+    if shadowsOn() and not px then
         for y = win.y + 1, yb do compositeCell(x2 + 1, y, MASK.left, darken, true) end
         for x = win.x, x2 do compositeCell(x, yb + 1, MASK.top, darken, true) end
         compositeCell(x2 + 1, yb + 1, MASK.tl, darken, true)
@@ -1741,47 +1755,101 @@ local function drawContent(win)
     end
 end
 
--- Przyciski okna w stylu "swiatel" po prawej stronie paska tytulu:
--- minimalizuj (zolty), maksymalizuj (zielony), zamknij (czerwony).
--- Okno nieaktywne ma szare kropki - kolorowe, gdy kursor jest nad
--- przyciskami; kropka pod kursorem pokazuje symbol swojej akcji.
+-- Przyciski okna jak w macOS - po lewej stronie paska tytulu: zamknij
+-- (czerwony), minimalizuj (zolty), maksymalizuj (zielony). Okno
+-- nieaktywne ma szare kropki - kolorowe, gdy kursor jest nad przyciskami;
+-- wtedy kazdy pokazuje symbol swojej akcji. W trybie graficznym pasek
+-- tytulu i ramke rysuje gui/frames.lua (w pikselach).
 local LIGHTS = {
+    { part = "close", color = "lightClose", symbol = "\215" },
     { part = "min", color = "lightMin", symbol = "-" },
     { part = "max", color = "lightMax", symbol = "+" },
-    { part = "close", color = "lightClose", symbol = "\215" },
 }
 
--- Przycisk pod kolumna rx paska tytulu (kropka + odstep: 2-3 komorki).
-local function lightAt(win, rx)
-    if rx >= win.w - 2 then return "close" end
-    if rx >= win.w - 4 then return "max" end
-    if rx >= win.w - 6 then return "min" end
+-- Przycisk pod kursorem: px, py - piksel ekranu (tryb graficzny), rx -
+-- kolumna paska tytulu od 1 (tekstowy: kropki w kolumnach 2, 4 i 6).
+local function lightAt(win, rx, px, py)
+    if pixelOn and PAL.fr and px then
+        return PAL.fr.lightAt(px - (win.x - (win.maximized and 1 or 2)) * pixel.FW, py - (win.y - 1) * pixel.FH)
+    end
+    if rx >= 1 and rx <= 6 then return LIGHTS[math.floor((rx + 1) / 2)].part end
 end
 
 local function drawWindow(win)
     local active = win == focused
     local w = win.w
-    -- pasek tytulu: " Tytul ........ o o o "
+    -- pasek tytulu: " o o o    Tytul    " (tytul na srodku, za przyciskami)
     local tbg = HEX[active and T.titleActive or T.titleInactive]
     local tfg = HEX[active and T.titleActiveText or T.titleInactiveText]
-    local title = ui.trunc(win.title, w - 8)
-    local text = (" " .. title .. string.rep(" ", w)):sub(1, w - 7)
-    local fg = string.rep(tfg, w - 7)
     local hover = hoverWin == win and hoverPart
+    local text, fg = " ", tfg
     for _, l in ipairs(LIGHTS) do
         local mark = "\7"
-        if hover == l.part then
-            mark = (l.part == "max" and win.maximized) and "\18" or l.symbol
-        end
-        text = text .. " " .. mark
-        fg = fg .. tfg .. HEX[(active or hover) and T[l.color] or T.lightOff]
+        if hover then mark = (l.part == "max" and win.maximized) and "\18" or l.symbol end
+        text = text .. mark .. " "
+        fg = fg .. HEX[(active or hover) and T[l.color] or T.lightOff] .. tfg
     end
+    local title = ui.trunc(win.title, math.max(0, w - 8))
+    local tx = math.max(8, math.floor((w - #title) / 2) + 1)
+    if tx + #title - 1 > w then tx = 8 end
+    text = (text .. string.rep(" ", tx - 8) .. title .. string.rep(" ", w)):sub(1, w)
+    fg = (fg .. string.rep(tfg, w)):sub(1, w)
     frame.setCursorPos(win.x, win.y)
-    frame.blit(text .. " ", fg .. tfg, string.rep(tbg, w))
+    frame.blit(text, fg, string.rep(tbg, w))
     -- zawartosc okna (okno graficzne: piksele wklei kompozytor pikselowy)
     drawContent(win)
     -- ramka na koncu: przedluza krawedz tytulu i tresci o pol komorki
     if not win.maximized then border(win, active and T.borderActive or T.borderInactive) end
+end
+
+--[[ Ramka okna w pikselach (gui/frames.lua): warstwa okna w komorkach
+     PAL.ch[y][x] (lista od dolu). Pasek tytulu, boki i dol przykrywaja to,
+     co pod spodem (lista od nowa), a rogi i cien sa polprzezroczyste -
+     dopisywane na wierzch listy. Po coverWindow, przed nastepnym oknem. ]]
+function PAL.frameCells(win)
+    local K = PAL.fr.get(win, { active = win == focused, hover = hoverWin == win and hoverPart or nil,
+        shadow = shadowsOn() })
+    local FW, FH = pixel.FW, pixel.FH
+    local x1, x2, yb = win.x - 1, win.x + win.w, win.y + win.h
+    K.x0 = (win.maximized and win.x - 1 or win.x - 2) * FW
+    K.y0 = (win.y - 1) * FH
+    -- okno tekstowe: wnetrze dolnych rogow w kolorze brzegu tresci
+    K.fillL, K.fillR = nil, nil
+    if not win.maximized and not isGraphical(win) and yb - 1 >= 1 and yb - 1 <= H then
+        K.fillL = HEXIDX[cellAt(win.x, yb - 1)[5]]
+        K.fillR = HEXIDX[cellAt(x2 - 1, yb - 1)[6]]
+    end
+    K.sig = K.tok .. "@" .. K.x0 .. "," .. K.y0 .. ":" .. tostring(K.fillL) .. tostring(K.fillR)
+    local CH = PAL.ch
+    local maxY = H - bar.h
+    local function put(x, y, over)
+        if x < 1 or x > W or y < 1 or y > maxY then return end
+        local row = CH[y]
+        if not row then
+            row = {}
+            CH[y] = row
+        end
+        local l = over and row[x]
+        if l then l[#l + 1] = K else row[x] = { K } end
+    end
+    for x = win.x, x2 - 1 do put(x, win.y) end
+    if win.maximized then return end
+    for y = win.y + 1, yb - 1 do
+        put(x1, y)
+        put(x2, y)
+    end
+    for x = win.x, x2 - 1 do put(x, yb) end
+    put(x1, win.y, true)
+    put(x2, win.y, true)
+    put(x1, yb, true)
+    put(x2, yb, true)
+    if K.shadow then
+        for y = win.y, yb + 1 do
+            put(x1 - 1, y, true)
+            put(x2 + 1, y, true)
+        end
+        for x = x1, x2 do put(x, yb + 1, true) end
+    end
 end
 
 local function clockString()
@@ -1827,6 +1895,7 @@ local function colorsFor(theme)
         PAL.icons.palVersion = PAL.icons.palVersion + 1
         pal:reset()
         if bar.pm then bar.pm.reset() end
+        if PAL.fr then PAL.fr.reset() end
     end
     if bar.C then return bar.C end
     local spec = BAR_COLORS[theme]
@@ -1976,6 +2045,12 @@ function bar.drawPixel()
             S:text(F, it.x1 + 8, TY, bar.clock, C.text)
         end
     end
+end
+
+-- Paleta pulpitu dla biezacego motywu (przed rysowaniem okien: ramki
+-- w pikselach biora z niej kolory).
+function bar.syncTheme()
+    if bar.pal then colorsFor((ui.themeName == "dark") and "dark" or "light") end
 end
 
 -- 9 wierszy pikseli r-tego wiersza paska (1..bar.h) w kolorach prawdziwej palety
@@ -2382,6 +2457,7 @@ end
 -- widac tapete) albo nieprzezroczysty tekst (ekran logowania).
 local function beginLayers(desktop)
     PAL.edges = {}
+    PAL.ch = {}
     for y = 1, H do
         owner[y], shadeAt[y], outlineAt[y], spriteAt[y] = {}, {}, {}, {}
         local row = {}
@@ -2615,6 +2691,22 @@ local function flushPixels()
                     end
                 end
             end
+            -- ramki okien w pikselach (gui/frames.lua)
+            local chXs
+            local crow = PAL.ch and PAL.ch[y]
+            if crow and next(crow) then
+                for xx = 1, W do
+                    local l = crow[xx]
+                    if l then
+                        chXs = chXs or {}
+                        chXs[#chXs + 1] = xx
+                        local s = "F" .. xx
+                        for _, K in ipairs(l) do s = s .. ":" .. K.sig end
+                        parts[#parts + 1] = s
+                    end
+                end
+                if chXs then parts[#parts + 1] = "h" .. PAL.hwGen end
+            end
             local curX, curC
             if cx and cy == y then
                 curX, curC = cx, HEXIDX[HEX[ccolor]]
@@ -2643,6 +2735,7 @@ local function flushPixels()
                 local out = PX.renderer:row(t, f, b, spans, curX, curC, opts)
                 if sprites then overlaySprites(out, y, sprites) end
                 if edgeXs then PAL.applyEdges(out, y, edgeXs) end
+                if chXs then PAL.fr.composite(out, y, chXs, crow, bar.lut(), PAL.blend) end
                 if tps then
                     for _, t in ipairs(tps) do bar.pm.composite(t, out, y, pixel.FH, W * pixel.FW, bar.lut(), PAL.blend) end
                 end
@@ -2851,6 +2944,7 @@ function wm.compose()
     local wp = HEX[wallpaper()] or "9"
     if pixelOn then
         beginLayers(true)
+        bar.syncTheme()
         wpActive = nil
         backPix, backKey = wallpaperPixels()
         fillScreen(wp)
@@ -2873,6 +2967,7 @@ function wm.compose()
             if pixelOn then
                 coverWindow(win)
                 if isGraphical(win) and not win.maximized then PAL.addEdges(win) end
+                if PAL.fr then PAL.frameCells(win) end
             end
         end
     end
@@ -3371,7 +3466,7 @@ local function onClick(button, x, y, px, py)
     if win then
         if win ~= focused then focusWin(win) end
         if part == "title" then
-            local light = lightAt(win, x - win.x + 1)
+            local light = lightAt(win, x - win.x + 1, px, py)
             if button == 2 then
                 windowMenu(win, x, y + 1)
             elseif light == "close" then
@@ -3531,7 +3626,7 @@ local function onMove(name, button, x, y, px, py)
     -- przyciski okna pod kursorem: kolorowe kropki z symbolem akcji
     local hw, hp = nil, nil
     if win and part == "title" then
-        hp = lightAt(win, x - win.x + 1)
+        hp = lightAt(win, x - win.x + 1, px, py)
         if hp then hw = win end
     end
     if hw ~= hoverWin or hp ~= hoverPart then
@@ -4030,6 +4125,17 @@ function wm.setup(ctx)
                         return m
                     end,
                 }
+            end
+            -- ramki okien w pikselach (gui/frames.lua); bez niej - z polowek komorek
+            local ok, fr = pcall(dofile, fs.combine(ROOT, "gui/frames.lua"))
+            if ok and type(fr) == "table" then
+                fr.setup {
+                    pui = ctx.pui, font = bar.font, pal = bar.pal,
+                    theme = function() return (ui.themeName == "dark") and "dark" or "light" end,
+                }
+                PAL.fr = fr
+            elseif not ok then
+                kernel.log("warn", "Ramki okien: %s", tostring(fr))
             end
         end
     end
