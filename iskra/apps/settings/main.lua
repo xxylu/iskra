@@ -14,10 +14,13 @@
     Konto       - zmiana wlasnego hasla, blokada ekranu, wylogowanie
     Wyglad      - motyw jasny / ciemny, zegar na pasku zadan, cienie
     Tapeta      - obrazek (podglad w pikselach), tryb wyswietlania, kolor tla
+    Ekran       - rozdzielczosc i skala pulpitu, monitory i kopia pulpitu
+                  na nich (gui.display / gui.setDisplay, gui/display.lua)
     Pulpit      - ktore aplikacje maja ikone na pulpicie, porzadkowanie ikon
     Pliki       - domyslne aplikacje dla rozszerzen plikow
     Uzytkownicy - konta w systemie (dodawanie, usuwanie, hasla - jako root)
     System      - autostart, domyslny motyw, etykieta komputera (jako root)
+    Uaktualnienia - nowa wersja z GitHuba (lib/update.lua), instalacja jako root
 
   Ustawienia wygladu, pulpitu i plikow sa osobne dla kazdego uzytkownika
   (~/.iskra/config). Zmiany systemowe wymagaja hasla roota.
@@ -39,6 +42,7 @@ end
 local ROOT = iskra.root
 local pui = dofile(fs.combine(ROOT, "lib/pui.lua"))
 local wallpaperLib = dofile(fs.combine(ROOT, "lib/wallpaper.lua"))
+local updLib = dofile(fs.combine(ROOT, "lib/update.lua"))
 local FONT_DATA = dofile(fs.combine(ROOT, "lib/font.lua"))
 local users = iskra.users
 local F = pui.font(FONT_DATA)
@@ -62,10 +66,9 @@ for i, v in pairs(ICON_PAL) do pal:define(i, v) end
 local THEMES = pui.THEMES   -- wspolne kolory wszystkich aplikacji
 -- kolory ikon kategorii i awatarow
 local CAT = {
-    account = 0xAF52DE, look = 0x0A84FF, wallpaper = 0x32ADE6, desktop = 0x5E5CE6,
-    files = 0xFF9F0A, users = 0x34C759, system = 0x8E8E93,
+    account = 0xAF52DE, look = 0x0A84FF, wallpaper = 0x32ADE6, display = 0x30B0C7, desktop = 0x5E5CE6,
+    files = 0xFF9F0A, users = 0x34C759, system = 0x8E8E93, updates = 0xFF453A,
 }
-local AVATARS = { 0xFF9F0A, 0x34C759, 0x0A84FF, 0xAF52DE, 0xFF375F, 0x32ADE6, 0xE8A800, 0x5E5CE6 }
 
 local TH, kit, themeName = {}, nil, nil
 local preview = { key = nil }
@@ -91,10 +94,12 @@ local ACCOUNT = { id = "account", label = "Konto", sym = "person" }
 local PAGES = {
     { id = "look", label = "Wygląd", sym = "look" },
     { id = "wallpaper", label = "Tapeta", sym = "picture" },
-    { id = "desktop", label = "Pulpit", sym = "monitor" },
+    { id = "display", label = "Ekran", sym = "monitor" },
+    { id = "desktop", label = "Pulpit", sym = "grid" },
     { id = "files", label = "Pliki", sym = "folder" },
     { id = "users", label = "Użytkownicy", sym = "users", group = true },
     { id = "system", label = "System", sym = "gear" },
+    { id = "updates", label = "Uaktualnienia", sym = "refresh" },
 }
 local ORDER = { ACCOUNT }
 for _, p in ipairs(PAGES) do ORDER[#ORDER + 1] = p end
@@ -107,6 +112,7 @@ local MODE_LABEL = { fill = "Wypełnij", stretch = "Rozciągnij", fit = "Dopasuj
 
 local page = nil      -- biezaca strona; nil = lista kategorii (waskie okno)
 local scroll, contentH = 0, 0
+local side = { scroll = 0, h = 0, follow = false } -- przewijanie paska bocznego
 local hover = nil     -- klucz strefy pod kursorem
 local message, messageLevel, messageTimer = nil, "ok", nil
 local form = nil      -- pola zmiany hasla (strona Konto)
@@ -158,6 +164,15 @@ local function asRoot(reason, fn, ...)
     return true, res[3], res[4]
 end
 
+-- logika wspolna z wersja tekstowa (tapety, typy plikow, konta, system)
+local C = dofile(fs.combine((type(app) == "table" and app.dir) or fs.combine(ROOT, "apps/settings"), "common.lua")) {
+    gui = gui, users = users, root = ROOT, wallpaperLib = wallpaperLib,
+    say = say, asRoot = asRoot,
+    prompt = function(t, text, default, mask) return kit:prompt(appCtx, t, text, default, mask) end,
+    confirm = function(t, text, yes, no, danger) return kit:confirm(appCtx, t, text, yes, no, danger) end,
+    menu = function(x, y, items) return kit:menu(appCtx, x, y, items) end,
+}
+
 -- ---------------------------------------------------------------------
 -- Elementy strony
 -- ---------------------------------------------------------------------
@@ -177,9 +192,9 @@ local function card(y, h) S:box(cardX, y, cardW, h, 7, TH.card, TH.cardBorder, p
 local function sep(y) S:fill(L, y, R - L + 1, 1, TH.sep) end
 
 -- opis pod karta
-local function footer(y, text)
+local function footer(y, text, fg)
     local lines = F:wrap(text, cardW - 16)
-    for i, l in ipairs(lines) do S:text(F, cardX + 8, y + 5 + (i - 1) * 10, l, TH.sub) end
+    for i, l in ipairs(lines) do S:text(F, cardX + 8, y + 5 + (i - 1) * 10, l, fg or TH.sub) end
     return y + 5 + #lines * 10 + 2
 end
 
@@ -213,11 +228,8 @@ local function catIcon(x, y, p, size)
     if sym then S:symbol(p.sym, x + floor((size - sym.w) / 2), y + floor((size - sym.h + 1) / 2), 0) end
 end
 
-local function avatarColor(name)
-    local n = 0
-    for i = 1, #name do n = n + name:byte(i) end
-    return pal:color(AVATARS[n % #AVATARS + 1])
-end
+-- kolor jak na ekranie logowania i w menu Start (pui.avatarHex)
+local function avatarColor(name) return pal:color(pui.avatarHex(name)) end
 
 local function avatar(x, y, d, name, color)
     S:disc(x, y, d, color or avatarColor(name), pal)
@@ -280,63 +292,8 @@ local function appIcon(a, x, y)
 end
 
 -- ---------------------------------------------------------------------
--- Tapeta: lista obrazkow i podglad
+-- Tapeta: podglad (lista obrazkow - common.lua)
 -- ---------------------------------------------------------------------
-local function wallpaperName(path)
-    if not path then return "Jednolity kolor" end
-    local name = fs.getName(path)
-    local preset = fs.combine(ROOT, "wallpapers")
-    if fs.getDir(fs.combine(path, "")) == fs.combine(preset, "") then
-        local n = name:gsub("%.[^.]+$", "")
-        return (n:sub(1, 1):upper() .. n:sub(2))
-    end
-    return name
-end
-
--- Wbudowane tapety + pliki .nfp/.nft/.bimg/.iwp z katalogu domowego
--- (do 4 poziomow, bez ukrytych folderow).
-local function findWallpapers()
-    local list = { { label = "Brak (sam kolor)", path = nil } }
-    local presets = fs.combine(ROOT, "wallpapers")
-    if fs.isDir(presets) then
-        local names = fs.list(presets)
-        table.sort(names)
-        for _, n in ipairs(names) do
-            if wallpaperLib.EXT[wallpaperLib.ext(n) or ""] then
-                local base = n:gsub("%.[^.]+$", "")
-                list[#list + 1] = { label = base:sub(1, 1):upper() .. base:sub(2), path = "/" .. fs.combine(presets, n), preset = true }
-            end
-        end
-    end
-    local home = gui.home()
-    local found = 0
-    local function scan(dir, depth)
-        if depth > 4 or found >= 60 then return end
-        local ok, names = pcall(fs.list, dir)
-        if not ok then return end
-        table.sort(names)
-        for _, n in ipairs(names) do
-            local p = fs.combine(dir, n)
-            if fs.isDir(p) then
-                if n:sub(1, 1) ~= "." then scan(p, depth + 1) end
-            elseif wallpaperLib.EXT[wallpaperLib.ext(n) or ""] then
-                found = found + 1
-                local rel = p:sub(#fs.combine(home, "") + 2)
-                list[#list + 1] = { label = "~/" .. rel, path = "/" .. p }
-            end
-        end
-    end
-    scan(fs.combine(home, ""), 1)
-    -- biezaca tapeta spoza listy (np. ustawiona z Plikow)
-    local cur = gui.config("wallpaperImage")
-    if cur then
-        local known = false
-        for _, e in ipairs(list) do if e.path == cur then known = true end end
-        if not known then list[#list + 1] = { label = cur, path = cur } end
-    end
-    return list
-end
-
 local GLYPHS, GLUT = {}, {}
 do
     local A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -361,18 +318,11 @@ local function previewImage(path, mode, base, pw, ph)
     preview.key, preview.img, preview.err = key, nil, nil
     local img
     if path then
-        local h = fs.open(path, "rb")
-        if not h then
-            preview.err = "Nie można otworzyć pliku"
-            return nil, preview.err
-        end
-        local data = h.readAll() or ""
-        h.close()
         local err
-        img, err = wallpaperLib.parse(data, wallpaperLib.ext(path))
+        img, err = C.loadWallpaper(path)
         if not img then
-            preview.err = tostring(err or "Nieznany format pliku")
-            return nil, preview.err
+            preview.err = err
+            return nil, err
         end
     end
     local fw, fh = scr.w * 6, scr.h * 9
@@ -480,7 +430,7 @@ end
 
 local function drawWallpaper(y)
     y = title(y, "Tapeta")
-    wpList = wpList or findWallpapers()
+    wpList = wpList or C.findWallpapers()
     local cur = gui.config("wallpaperImage")
     local mode = gui.config("wallpaperMode")
     local base = colors.toBlit(gui.config("wallpaper"))
@@ -504,7 +454,7 @@ local function drawWallpaper(y)
     local tx = px + pw + 10
     local tw = R - tx + 1
     if tw >= 30 then
-        S:text(F, tx, y + 12, F:fit(wallpaperName(cur), tw, true), TH.text, true)
+        S:text(F, tx, y + 12, F:fit(C.wallpaperName(cur), tw, true), TH.text, true)
         -- tapeta rysowana (.iwp) zawsze wypelnia ekran - tryb nie ma znaczenia
         local drawn = cur and wallpaperLib.ext(cur) == "iwp"
         S:text(F, tx, y + 24, F:fit(drawn and "Rysowana" or (cur and "Obrazek" or "Bez obrazka"), tw), TH.sub)
@@ -569,50 +519,10 @@ local function drawDesktop(y)
     return footer(y + RH, "Ikony można też przeciągać myszką po pulpicie.")
 end
 
--- Rozszerzenia znane aplikacjom + te wybrane przez uzytkownika.
-local function fileTypes()
-    local apps = gui.apps()
-    local assoc = gui.assoc()
-    local exts, seen = {}, {}
-    local function addExt(e)
-        if e ~= "*" and e ~= "dir" and e ~= "" and not seen[e] then
-            seen[e] = true
-            exts[#exts + 1] = e
-        end
-    end
-    for _, a in ipairs(apps) do
-        for _, e in ipairs(a.opens or {}) do addExt(e) end
-    end
-    for e in pairs(assoc) do addExt(e) end
-    table.sort(exts)
-    local out = {}
-    for _, e in ipairs(exts) do
-        local best, any = {}, {}
-        for _, a in ipairs(apps) do
-            local hit = false
-            for _, o in ipairs(a.opens or {}) do
-                if o == e then hit = "best" elseif o == "*" and not hit then hit = "any" end
-            end
-            if hit == "best" then best[#best + 1] = a elseif hit == "any" then any[#any + 1] = a end
-        end
-        for _, a in ipairs(any) do best[#best + 1] = a end
-        local cur = assoc[e]
-        local name
-        for _, a in ipairs(best) do
-            if a.id == cur then name = a.name end
-        end
-        out[#out + 1] = {
-            ext = e, handlers = best, chosen = cur ~= nil, cur = cur,
-            app = name or (best[1] and best[1].name) or "-",
-        }
-    end
-    return out
-end
-
 local function drawFiles(y)
     y = title(y, "Pliki")
     y = header(y, "Domyślne aplikacje")
-    local types = fileTypes()
+    local types = C.fileTypes()
     card(y, max(1, #types) * RH)
     for i, t in ipairs(types) do
         local ry = y + (i - 1) * RH
@@ -672,8 +582,7 @@ local function drawUsers(y)
     y = title(y, "Użytkownicy")
     y = header(y, "Konta w systemie")
     local list = users.list()
-    local sessions = {}
-    for _, s in ipairs(gui.sessions()) do sessions[s.user] = s.active and "aktywny" or "zalogowany" end
+    local sessions = C.sessionStates()
     card(y, #list * RH)
     for i, name in ipairs(list) do
         local ry = y + (i - 1) * RH
@@ -691,22 +600,22 @@ local function drawUsers(y)
     return footer(y + RH, "Kliknij konto, aby zmienić hasło albo je usunąć. Zmiany wymagają hasła roota.")
 end
 
-local function autostart()
-    return fs.exists("/startup/iskra.lua")
-end
-
 local sysIcon = nil
-local function drawSystem(y)
-    y = title(y, "System")
-    card(y, 46)
+local function systemIcon(x, y)
     if sysIcon == nil then
         sysIcon = pui.loadIpx(fs.combine(ROOT, "apps/about/icon.ipx"), ICON_PAL) or false
     end
     if sysIcon then
-        S:image(sysIcon, L, y + 9)
+        S:image(sysIcon, x, y)
     else
-        catIcon(L, y + 9, PAGES[#PAGES], 24)
+        catIcon(x, y, ORDER[#ORDER], 24)
     end
+end
+
+local function drawSystem(y)
+    y = title(y, "System")
+    card(y, 46)
+    systemIcon(L, y + 9)
     local tx = L + 32
     S:text(F, tx, y + 8, F:fit("Iskra OS " .. iskra.version, R - tx, true), TH.text, true)
     S:text(F, tx, y + 19, F:fit("Jądro " .. kernel.version, R - tx), TH.sub)
@@ -719,7 +628,7 @@ local function drawSystem(y)
     local ry = y
     rowZone("autostart", ry)
     label(ry, "Uruchamiaj przy starcie", R - L - 30)
-    switch("autostart", R - 23, ry + 2, autostart())
+    switch("autostart", R - 23, ry + 2, C.autostart())
     ry = ry + RH
     sep(ry)
     local opts = { { id = "deftheme:light", label = "Jasny" }, { id = "deftheme:dark", label = "Ciemny" } }
@@ -739,6 +648,213 @@ local function drawSystem(y)
     label(ry, "Etykieta", lx - L - 6)
     chevron(ry)
     return footer(y + 4 * RH, "Domyślny motyw dotyczy nowych kont. Zmiany wymagają hasła roota.")
+end
+
+-- ---------------------------------------------------------------------
+-- Ekran: rozdzielczosc i skala pulpitu, monitory (gui.display, gui/display.lua)
+-- ---------------------------------------------------------------------
+local function resText(o, recommended)
+    return o.w .. " × " .. o.h .. (recommended and " (zalecana)" or "")
+end
+
+-- biezaca opcja rozdzielczosci ekranu / monitora d (i jej numer)
+local function curRes(d)
+    for i, o in ipairs(d.options) do
+        if math.abs(o.res - d.res) < 1e-6 then return o, i end
+    end
+    return d.options[1], 1
+end
+
+local function findMonitor(info, name)
+    for _, m in ipairs(info.monitors) do if m.name == name then return m end end
+end
+
+-- wiersze "Rozdzielczosc" i "Skala" (na juz narysowanej karcie)
+local function displayRows(y, info, d, target)
+    local o = curRes(d)
+    local text = o and resText(o) or "-"
+    local pw = min(F:width(text) + 26, max(60, floor((R - L) * 0.62)))
+    label(y, "Rozdzielczość", R - L - pw - 6)
+    popupButton("disp:res:" .. target, R - pw + 1, y + 2, pw, text)
+    y = y + RH
+    sep(y)
+    local opts = {}
+    for _, sc in ipairs(info.scales) do
+        opts[#opts + 1] = { id = "disp:scale:" .. target .. ":" .. sc, label = sc .. "%" }
+    end
+    local _, sw = kit:segWidths(opts)
+    if sw + F:width("Skala") + 12 <= R - L + 1 then
+        label(y, "Skala", R - L - sw - 8)
+        segmented(y + 2, opts, "disp:scale:" .. target .. ":" .. d.scale)
+    else
+        local t = d.scale .. "%"
+        local w2 = F:width(t) + 26
+        label(y, "Skala", R - L - w2 - 6)
+        popupButton("disp:scalemenu:" .. target, R - w2 + 1, y + 2, w2, t)
+    end
+    return y + RH
+end
+
+local function drawDisplay(y)
+    y = title(y, "Ekran")
+    local info = gui.display and gui.display()
+    if not info then
+        card(y, RH)
+        label(y, "Ustawienia ekranu wymagają trybu graficznego", nil, TH.sub)
+        return footer(y + RH, "Skalę i rozdzielczość można zmieniać w CraftOS-PC (tryb graficzny).")
+    end
+    local m = info.main
+    y = header(y, "Ekran komputera")
+    card(y, 3 * RH)
+    local ry = displayRows(y, info, m, "main")
+    sep(ry)
+    local area = m.cols .. " × " .. m.rows .. " znaków"
+    local ax = rightText(R, ry, area, TH.sub)
+    label(ry, "Pulpit", ax - L - 6)
+    y = footer(y + 3 * RH, "Zmiana rozdzielczości lub skali może wpłynąć na wyświetlany obraz: wszystko"
+        .. " będzie większe i mniej ostre, a okna mogą zmienić rozmiar. Po zmianie masz 15 s na potwierdzenie.")
+    y = y + 8
+
+    y = header(y, "Monitory")
+    if #info.monitors == 0 then
+        local rows = info.emulator and 2 or 1
+        card(y, rows * RH)
+        label(y, "Brak podłączonych monitorów", nil, TH.sub)
+        if info.emulator then
+            sep(y + RH)
+            actionRow("disp:add", y + RH, "Dodaj monitor wirtualny")
+        end
+        y = y + rows * RH
+    else
+        for k, mon in ipairs(info.monitors) do
+            if k > 1 then y = y + 10 end
+            local rows = 1 + (mon.graphics and 3 or 1) + (info.emulator and 1 or 0)
+            card(y, rows * RH)
+            ry = y
+            local sx = rightText(R, ry, mon.w .. " × " .. mon.h, TH.sub)
+            S:text(F, L, ry + 6, F:fit("Monitor " .. mon.name, sx - L - 6, true), TH.text, true)
+            ry = ry + RH
+            sep(ry)
+            if mon.graphics then
+                rowZone("disp:mirror:" .. mon.name, ry)
+                label(ry, "Pokazuj kopię pulpitu", R - L - 30)
+                switch("disp:mirror:" .. mon.name, R - 23, ry + 2, mon.mirror)
+                ry = ry + RH
+                sep(ry)
+                ry = displayRows(ry, info, mon, mon.name)
+            else
+                label(ry, "Kopia pulpitu wymaga trybu graficznego", nil, TH.sub)
+                ry = ry + RH
+            end
+            if info.emulator then
+                sep(ry)
+                actionRow("disp:remove:" .. mon.name, ry, "Odłącz monitor", TH.danger)
+            end
+            y = y + rows * RH
+        end
+        if info.emulator then
+            y = y + 10
+            card(y, RH)
+            actionRow("disp:add", y, "Dodaj monitor wirtualny")
+            y = y + RH
+        end
+    end
+    return footer(y, "Kopia pulpitu pokazuje na monitorze to samo co ekran komputera, wpisane"
+        .. " w rozdzielczość monitora z zachowaniem proporcji.")
+end
+
+-- ---------------------------------------------------------------------
+-- Uaktualnienia (lib/update.lua)
+-- ---------------------------------------------------------------------
+-- stan: idle | checking | uptodate | available | downloading | installed
+local upd = { state = "idle" }
+
+local function drawUpdates(y)
+    y = title(y, "Uaktualnienia")
+    local cur = updLib.current()
+    local st = upd.state
+    card(y, 46)
+    systemIcon(L, y + 9)
+    local tx = L + 32
+    S:text(F, tx, y + 8, F:fit("Iskra OS " .. updLib.label(cur), R - tx, true), TH.text, true)
+    local line, col = "Zainstalowana wersja", TH.sub
+    if st == "checking" then
+        line = "Sprawdzanie uaktualnień..."
+    elseif st == "uptodate" then
+        line, col = "System jest aktualny", TH.ok
+    elseif st == "available" or st == "downloading" then
+        line, col = "Dostępna jest nowa wersja", TH.accent
+    elseif st == "installed" then
+        line, col = "Zainstalowano - uruchom ponownie", TH.accent
+    end
+    S:text(F, tx, y + 19, F:fit(line, R - tx), col)
+    local repo = updLib.source()
+    local sub = upd.at and ("Sprawdzono o " .. upd.at) or ("Źródło: github.com/" .. repo)
+    S:text(F, tx, y + 30, F:fit(sub, R - tx), TH.sub)
+    y = y + 46
+    if upd.err then y = footer(y, upd.err, TH.danger) - 2 end
+    y = y + 12
+
+    if st == "idle" or st == "uptodate" or st == "checking" then
+        card(y, RH)
+        if st == "checking" then
+            label(y, "Sprawdzanie...", nil, TH.sub)
+        else
+            actionRow("upd:check", y, "Sprawdź uaktualnienia")
+        end
+        y = y + RH
+    elseif st == "available" or st == "downloading" then
+        local info = upd.check.remote
+        y = header(y, "Nowa wersja")
+        -- punkty listy zmian (kazdy moze miec kilka linii)
+        local tw = R - (L + 9) + 1
+        local items, n = {}, 0
+        for _, note in ipairs(info.notes) do
+            local lines = {}
+            for part in (note .. "\n"):gmatch("([^\n]*)\n") do
+                for _, l in ipairs(F:wrap(part, tw)) do lines[#lines + 1] = l end
+            end
+            items[#items + 1] = lines
+            n = n + #lines
+        end
+        local listH = 6 + 11 + (#items > 0 and 4 or 0) + n * 10 + (#items > 1 and (#items - 1) * 3 or 0) + 5
+        card(y, listH + RH)
+        S:text(F, L, y + 7, F:fit("Iskra OS " .. updLib.label(info), R - L, true), TH.text, true)
+        local ly = y + 6 + 11 + 4
+        for _, lines in ipairs(items) do
+            S:disc(L + 1, ly + 2, 3, TH.sub, pal)
+            for _, l in ipairs(lines) do
+                S:text(F, L + 9, ly, l, TH.text)
+                ly = ly + 10
+            end
+            ly = ly + 3
+        end
+        local ry = y + listH
+        sep(ry)
+        if st == "available" then
+            actionRow("upd:install", ry, "Pobierz i zainstaluj")
+        else
+            local t = upd.task
+            local total, done = t and t.total or 0, t and t.count or 0
+            local status = total > 0 and ("Pobieranie " .. done .. " z " .. total) or "Pobieranie..."
+            local cx = rightText(R, ry, "Anuluj", TH.accent)
+            hb:add("upd:cancel", cx - 4, ry, R - cx + 8, RH)
+            label(ry, status, cx - L - 70)
+            local bx, bw = L + F:width(status) + 8, cx - 10 - (L + F:width(status) + 8)
+            if bw > 20 then
+                S:rrect(bx, ry + 7, bw, 5, 2, TH.sep, pal)
+                local fw = total > 0 and floor(bw * done / total) or 0
+                if fw >= 4 then S:rrect(bx, ry + 7, fw, 5, 2, TH.accent, pal) end
+            end
+        end
+        y = ry + RH
+    elseif st == "installed" then
+        card(y, RH)
+        actionRow("upd:reboot", y, "Uruchom ponownie teraz")
+        y = y + RH
+    end
+    return footer(y, "Nowe wersje pochodzą z repozytorium github.com/" .. repo .. ". Instalacja"
+        .. " wymaga hasła roota i nie zmienia kont, plików w katalogach domowych ani ustawień ekranu.")
 end
 
 -- Lista kategorii (waskie okno, jak ekran glowny Ustawien w iOS).
@@ -779,13 +895,33 @@ end
 local DRAW = {
     look = drawLook, wallpaper = drawWallpaper, desktop = drawDesktop, files = drawFiles,
     account = drawAccount, users = drawUsers, system = drawSystem,
+    display = drawDisplay, updates = drawUpdates,
 }
 
 local function drawSidebar()
     S:fill(0, 0, SBW, PH, TH.side)
     S:fill(SBW - 1, 0, 1, PH, TH.sideLine)
     local me = tostring(gui.user())
-    local y = 6
+    -- wysokosc listy; gdy sie nie miesci - przewijana kolkiem myszy
+    local total = 6 + 28 + 6 + 6
+    for _, p in ipairs(PAGES) do total = total + 16 + (p.group and 4 or 0) end
+    side.h = total
+    local maxS = max(0, total - PH)
+    if side.follow then
+        side.follow = false
+        local fy = 6 + 28 + 6
+        for _, p in ipairs(PAGES) do
+            if p.group then fy = fy + 4 end
+            if p.id == page then
+                if fy - side.scroll < 4 then side.scroll = fy - 4 end
+                if fy + 16 - side.scroll > PH - 4 then side.scroll = fy + 16 - PH + 4 end
+            end
+            fy = fy + 16
+        end
+        if page == "account" then side.scroll = 0 end
+    end
+    side.scroll = max(0, min(side.scroll, maxS))
+    local y = 6 - side.scroll
     -- karta konta u gory (jak konto Apple w macOS)
     local sel = page == "account"
     if sel or hover == "page:account" then
@@ -807,6 +943,11 @@ local function drawSidebar()
         S:text(F, 28, y + 5, F:fit(p.label, SBW - 36), sel and TH.selText or TH.text)
         hb:add(key, 0, y, SBW, 16)
         y = y + 16
+    end
+    if maxS > 0 then
+        local th = max(12, floor(PH * PH / total))
+        local ty = floor((PH - th) * side.scroll / maxS)
+        S:rrect(SBW - 5, ty + 2, 3, th - 4, 1, TH.scroll, pal)
     end
 end
 
@@ -883,6 +1024,16 @@ end
 
 local function present() S:present(term) end
 appCtx.render, appCtx.present = render, present
+
+-- Postep zadania uaktualnien (lib/update.lua): po zakonczeniu nastepny krok.
+local updStep
+local function updEvent(ev)
+    local t = upd.task
+    if not (t and t:event(ev)) then return false end
+    if t.done then updStep() end
+    return true
+end
+
 -- zdarzenia, ktore przychodza, gdy otwarte jest menu albo dialog
 function appCtx.onEvent(ev)
     if ev[1] == "iskra_theme" then
@@ -890,7 +1041,14 @@ function appCtx.onEvent(ev)
         return true
     elseif ev[1] == "timer" and ev[2] == messageTimer then
         message, messageTimer = nil, nil
+    elseif updEvent(ev) then
+        return true
     end
+end
+-- zmiana rozmiaru okna przy otwartym dialogu (np. po zmianie skali ekranu)
+function appCtx.onResize()
+    local w, h = term.getSize(true)
+    S:resize(w, h, TH.page)
 end
 
 -- ---------------------------------------------------------------------
@@ -906,116 +1064,154 @@ end
 local function openPage(id)
     page = id
     scroll = 0
+    side.follow = true
     form = nil
     setFocus(nil)
     if id == "wallpaper" then wpList = nil end
 end
 
+-- zmiana wlasnego hasla (sprawdzenie i komunikaty - common.lua)
 local function changePassword()
     local v = {}
     for _, fl in ipairs(form) do v[fl.id] = fl.f.text end
-    local me = gui.user()
-    if v.new == "" then return say("Nowe hasło nie może być puste", "error") end
-    if v.new ~= v.new2 then
-        form[#form].f:set("")
-        return say("Hasła się różnią", "error")
-    end
-    local ok, err = users.setPassword(me, v.new, v.old)
-    if ok then
-        say("Hasło zostało zmienione")
+    local r = C.changePassword(v)
+    if r == "ok" then
         form = nil
         setFocus(nil)
+    elseif r == "mismatch" then
+        form[#form].f:set("")
+    elseif r == "failed" and form[1].id == "old" then
+        form[1].f:set("")
+    end
+end
+
+-- Ekran: zmiana ustawienia (ekran komputera - z ostrzezeniem i 15 s na
+-- potwierdzenie, potem powrot do poprzednich; monitory - od razu).
+local function changeDisplay(target, key, value, info)
+    local d = target == "main" and info.main or findMonitor(info, target)
+    if not d or value == nil or d[key] == value then return end
+    if target ~= "main" then
+        if not gui.setDisplay(target, key, value) then say("Nie udało się zmienić ustawień monitora", "error") end
+        return
+    end
+    if key == "scale" and not info.main["fits" .. value] then
+        return say("Ekran jest za mały na skalę " .. value .. "%", "error")
+    end
+    local what = key == "res" and "rozdzielczość" or "skalę"
+    if not kit:confirm(appCtx, "Zmienić " .. what .. " ekranu?",
+        "Może to wpłynąć na wyświetlany obraz: wszystko będzie większe i mniej ostre,"
+        .. " a okna mogą zmienić rozmiar i położenie.", "Zmień", "Anuluj") then
+        return
+    end
+    local before = info.config
+    if not gui.setDisplay("main", key, value) then return say("Nie udało się zmienić ustawień ekranu", "error") end
+    local r = kit:dialog(appCtx, {
+        title = "Zachować te ustawienia?", buttons = { "Zachowaj", "Przywróć" }, timeout = 15,
+        tick = function(left)
+            return "Jeśli obraz jest nieczytelny, poprzednie ustawienia wrócą za " .. left .. " s."
+        end,
+    })
+    if r == 1 then
+        say("Zapisano ustawienia ekranu")
     else
-        say(err, "error")
-        if form[1].id == "old" then form[1].f:set("") end
+        gui.restoreDisplay(before)
+        say("Przywrócono poprzednie ustawienia ekranu")
     end
 end
 
-local function addUser()
-    local name = kit:prompt(appCtx, "Nowe konto", "Nazwa konta (małe litery, cyfry):", "")
-    if not name or name == "" then return end
-    local ok, err = users.validName(name)
-    if not ok then return say(err, "error") end
-    if users.exists(name) then return say("Konto " .. name .. " już istnieje", "error") end
-    local pw = kit:prompt(appCtx, "Nowe konto", "Hasło dla " .. name .. ":", nil, true)
-    if not pw or pw == "" then return end
-    local pw2 = kit:prompt(appCtx, "Nowe konto", "Powtórz hasło:", nil, true)
-    if pw ~= pw2 then return say("Hasła się różnią", "error") end
-    local done, res, rerr = asRoot("Dodawanie kont wymaga hasła roota.", users.add, name, pw)
-    if done then
-        if res then say("Dodano konto " .. name) else say(rerr, "error") end
-    end
-end
-
-local function userPassword(name)
-    local pw = kit:prompt(appCtx, "Zmiana hasła", "Nowe hasło dla " .. name .. ":", nil, true)
-    if not pw or pw == "" then return end
-    local pw2 = kit:prompt(appCtx, "Zmiana hasła", "Powtórz hasło:", nil, true)
-    if pw ~= pw2 then return say("Hasła się różnią", "error") end
-    local done, res, rerr = asRoot("Zmiana hasła innego konta wymaga hasła roota.", users.setPassword, name, pw)
-    if done then
-        if res then say("Zmieniono hasło: " .. name) else say(rerr, "error") end
-    end
-end
-
-local function delUser(name)
-    if name == "root" then return end
-    for _, s in ipairs(gui.sessions()) do
-        if s.user == name then return say(name .. " jest zalogowany - najpierw musi się wylogować", "error") end
-    end
-    if not kit:confirm(appCtx, "Usuń konto", "Usunąć konto " .. name .. "?", "Usuń", "Anuluj", true) then return end
-    local wipe = kit:confirm(appCtx, "Usuń konto", "Usunąć też pliki z katalogu " .. users.home(name) .. "?",
-        "Usuń pliki", "Zostaw", true)
-    local done, res, rerr = asRoot("Usuwanie kont wymaga hasła roota.", function()
-        local ok, err = users.remove(name)
-        if ok and wipe then users.removeHome(name) end
-        return ok, err
-    end)
-    if done then
-        if res then say("Usunięto konto " .. name) else say(rerr, "error") end
-    end
-end
-
-local function setAutostart(on)
-    local done, res = asRoot("Zmiana autostartu wymaga hasła roota.", function()
-        if on then
-            if fs.exists("/startup") and not fs.isDir("/startup") then
-                error("Plik /startup już istnieje - dopisz do niego: shell.run(\"/iskra.lua\")", 0)
-            end
-            if not fs.isDir("/startup") then fs.makeDir("/startup") end
-            local h = assert(fs.open("/startup/iskra.lua", "w"))
-            h.write('shell.run("' .. ROOT:gsub("/iskra$", "") .. '/iskra.lua")\n')
-            h.close()
-        elseif fs.exists("/startup/iskra.lua") then
-            fs.delete("/startup/iskra.lua")
+local function displayClick(id, z)
+    local info = gui.display and gui.display()
+    if not info then return end
+    local kind, rest = id:match("^disp:(%a+):?(.*)$")
+    if kind == "add" then
+        if not periphemu then return end
+        local n = 0
+        while peripheral.isPresent("monitor_" .. n) do n = n + 1 end
+        local ok, res = pcall(periphemu.create, "monitor_" .. n, "monitor")
+        if ok and res ~= false then
+            say("Dodano monitor monitor_" .. n)
+        else
+            say("Nie udało się dodać monitora", "error")
         end
-        return true
-    end)
-    if done and res then say(on and "Autostart włączony" or "Autostart wyłączony") end
-end
-
-local function setSystemSetting(key, value, text)
-    local done, res = asRoot("Ustawienia systemu wymagają hasła roota.", function()
-        settings.set(key, value)
-        return settings.save()
-    end)
-    if done then
-        if res then say(text) else say("Nie udało się zapisać ustawień", "error") end
+        return
+    elseif kind == "remove" then
+        if periphemu and kit:confirm(appCtx, "Odłączyć monitor?", "Monitor " .. rest .. " zniknie z komputera.",
+            "Odłącz", "Anuluj", true) then
+            local ok, res = pcall(periphemu.remove, rest)
+            if not ok or res == false then say("Nie udało się odłączyć monitora", "error") end
+        end
+        return
+    end
+    local target, arg = (rest or ""):match("^([^:]+):?(.*)$")
+    local d = target == "main" and info.main or (target and findMonitor(info, target))
+    if not d then return end
+    if kind == "mirror" then
+        gui.setDisplay(target, "mirror", not d.mirror)
+        local now = findMonitor(gui.display(), target)
+        if not d.mirror and not (now and now.mirror) then say("Ten monitor nie pokaże kopii pulpitu", "error") end
+    elseif kind == "res" then
+        local items = {}
+        for i, o in ipairs(d.options) do
+            items[i] = { label = resText(o, i == 1), checked = math.abs(o.res - d.res) < 1e-6 }
+        end
+        local c = kit:menu(appCtx, z.x, z.y + z.h + 2, items)
+        if c then changeDisplay(target, "res", d.options[c].res, info) end
+    elseif kind == "scale" then
+        changeDisplay(target, "scale", tonumber(arg), info)
+    elseif kind == "scalemenu" then
+        local items = {}
+        for i, sc in ipairs(info.scales) do items[i] = { label = sc .. "%", checked = sc == d.scale } end
+        local c = kit:menu(appCtx, z.x, z.y + z.h + 2, items)
+        if c then changeDisplay(target, "scale", info.scales[c], info) end
     end
 end
 
-local function chooseApp(t, x, y)
-    local items = { { label = "Automatycznie", checked = not t.chosen }, "-" }
-    for _, a in ipairs(t.handlers) do items[#items + 1] = { label = a.name, checked = t.cur == a.id } end
-    local c = kit:menu(appCtx, x, y, items)
-    if c == 1 then
-        gui.setAssoc(t.ext, nil)
-        say("Pliki ." .. t.ext .. ": wybór automatyczny")
-    elseif c and c > 2 then
-        local a = t.handlers[c - 2]
-        gui.setAssoc(t.ext, a.id)
-        say("Pliki ." .. t.ext .. ": " .. a.name)
+-- Uaktualnienia: sprawdzanie -> (nowa wersja) -> pobieranie -> instalacja jako root.
+local UPD_ROOT = "Instalacja uaktualnienia wymaga hasła roota."
+
+function updStep()
+    local t = upd.task
+    if not t or not t.done then return end
+    upd.task = nil
+    if upd.state == "checking" then
+        upd.at = os.date and os.date("%H:%M") or nil
+        if t.ok then
+            upd.check = t.result
+            upd.state = t.result.newer and "available" or "uptodate"
+        else
+            upd.state, upd.err = "idle", t.err
+        end
+    elseif upd.state == "downloading" then
+        upd.state = "available"
+        if t.cancelled then return end
+        if not t.ok then
+            upd.err = "Pobieranie nie powiodło się: " .. tostring(t.err)
+            return
+        end
+        local done, n, err = asRoot(UPD_ROOT, updLib.install, t.result)
+        if done and n then
+            upd.state = "installed"
+            say("Zainstalowano Iskra OS " .. updLib.label(t.result.info))
+        elseif done then
+            upd.err = "Instalacja nie powiodła się: " .. tostring(err)
+        end
     end
+end
+
+local function updCheck()
+    if upd.task then return end
+    upd.state, upd.err, upd.check = "checking", nil, nil
+    upd.task = updLib.task(updLib.check)
+    updStep()
+end
+
+local function updInstall()
+    if upd.task or not upd.check then return end
+    -- haslo roota od razu (zapamietane na kilka minut - wystarczy do instalacji)
+    if not asRoot(UPD_ROOT, function() return true end) then return end
+    upd.state, upd.err = "downloading", nil
+    upd.task = updLib.task(updLib.download, upd.check)
+    updStep()
 end
 
 local function onClick(button, x, y)
@@ -1037,16 +1233,6 @@ local function onClick(button, x, y)
         openPage(id:sub(6))
     elseif id == "back" then
         openPage(nil)
-    elseif id:sub(1, 6) == "theme:" then
-        gui.setConfig("theme", id:sub(7))
-    elseif id:sub(1, 3) == "wp:" then
-        local v = id:sub(4)
-        gui.setConfig("wallpaper", v ~= "default" and tonumber(v) or nil)
-    elseif id == "shadows" then
-        gui.setConfig("shadows", gui.config("shadows") == false)
-    elseif id == "wpitem" then
-        local ok, err = gui.setWallpaperImage(data.path)
-        if not ok then say(err, "error") end
     elseif id == "wpmode" then
         local items = {}
         for _, m in ipairs(wallpaperLib.MODES) do
@@ -1058,50 +1244,30 @@ local function onClick(button, x, y)
         wpList = nil
         say("Lista tapet odświeżona")
     elseif id == "wppath" then
-        local path = kit:prompt(appCtx, "Tapeta z pliku", "Ścieżka do pliku .nfp, .nft, .bimg albo .iwp:", gui.home() .. "/")
-        if path and path ~= "" then
-            if path:sub(1, 1) ~= "/" then path = fs.combine(gui.home(), path) end
-            local ok, err = gui.setWallpaperImage(path)
-            if ok then wpList = nil else say(err, "error") end
-        end
-    elseif id:sub(1, 6) == "clock:" then
-        gui.setConfig("clock", id:sub(7))
-    elseif id:sub(1, 5) == "icon:" then
-        local appId = id:sub(6)
-        for _, a in ipairs(gui.apps()) do
-            if a.id == appId then gui.setDesktopApp(appId, not a.desktop) end
-        end
-    elseif id == "arrange" then
-        gui.resetIcons()
-        say("Ikony uporządkowane")
+        if C.wallpaperFromFile() then wpList = nil end
     elseif id == "type" then
-        chooseApp(data, x, y + 4)
+        C.chooseApp(data, x, y + 4)
     elseif id == "passwd" then
         changePassword()
-    elseif id == "lock" then
-        gui.lock()
-    elseif id == "logout" then
-        if kit:confirm(appCtx, "Wyloguj", "Zamknąć wszystkie programy i wylogować?", "Wyloguj", "Anuluj", true) then
-            gui.logout()
-        end
     elseif id == "user" then
-        local c = kit:menu(appCtx, x, y + 4, {
-            { label = "Zmień hasło..." },
-            { label = "Usuń konto...", disabled = data == "root" },
-        })
-        if c == 1 then userPassword(data) elseif c == 2 then delUser(data) end
-    elseif id == "useradd" then
-        addUser()
-    elseif id == "autostart" then
-        setAutostart(not autostart())
-    elseif id:sub(1, 9) == "deftheme:" then
-        setSystemSetting("iskra.theme", id:sub(10), "Zapisano motyw dla nowych kont")
-    elseif id == "label" then
-        local text = kit:prompt(appCtx, "Etykieta komputera", "Nowa etykieta (puste = brak):", os.getComputerLabel() or "")
-        if text then
-            local done = asRoot("Zmiana etykiety wymaga hasła roota.", os.setComputerLabel, text ~= "" and text or nil)
-            if done then say("Zmieniono etykietę") end
+        C.userMenu(data, x, y + 4)
+    elseif id:sub(1, 5) == "disp:" then
+        displayClick(id, z)
+    elseif id == "upd:check" then
+        updCheck()
+    elseif id == "upd:install" then
+        updInstall()
+    elseif id == "upd:cancel" then
+        if upd.task then
+            upd.task:cancel()
+            updStep()
         end
+    elseif id == "upd:reboot" then
+        if kit:confirm(appCtx, "Uruchomić ponownie?", "Wszystkie programy zostaną zamknięte.", "Uruchom ponownie", "Anuluj") then
+            kernel.shutdown("reboot")
+        end
+    else
+        C.click(id, data) -- motyw, tapeta, ikony, konta, system (common.lua)
     end
 end
 
@@ -1122,13 +1288,19 @@ while true do
     local ev = table.pack(os.pullEvent())
     local name = ev[1]
     local dirty = true
-    if name == "mouse_click" then
+    if updEvent(ev) then
+        -- postep uaktualnien (przerysuj)
+    elseif name == "mouse_click" then
         onClick(ev[2], ev[3], ev[4])
     elseif name == "mouse_move" then
         local z = ev[3] and hb:test(ev[3], ev[4])
         local k = (z and z.id ~= "nop") and z.key or nil
         dirty = k ~= hover
         hover = k
+    elseif name == "mouse_scroll" and wide and ev[3] and ev[3] < SBW then
+        local old = side.scroll
+        side.scroll = max(0, min(side.scroll + ev[2] * 16, side.h - PH))
+        dirty = side.scroll ~= old
     elseif name == "mouse_scroll" then
         local old = scroll
         scroll = max(0, scroll + ev[2] * 18)
@@ -1179,6 +1351,8 @@ while true do
         S:resize(w, h, TH.page)
     elseif name == "iskra_theme" then
         applyTheme()
+    elseif name == "peripheral" or name == "peripheral_detach" or name == "monitor_resize" then
+        dirty = page == "display"
     elseif name == "iskra_focus" then
         if not ev[2] then hover = nil end
     else

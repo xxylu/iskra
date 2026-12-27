@@ -84,8 +84,9 @@ local wide = true
 local x0, cw = 1, W            -- obszar strony
 local cardX, cardW, L, R = 1, W, 1, W  -- karta i jej wnetrze (tekst od L do R)
 
+-- napisy z common.lua sa w UTF-8 - czcionka CC nie ma polskich liter
 local function say(text, level)
-    message, messageLevel = text, level or "ok"
+    message, messageLevel = text ~= nil and ui.ascii(text) or nil, level or "ok"
 end
 
 -- Wykonuje fn jako root (pyta o haslo). Zwraca wynik fn albo nil.
@@ -101,6 +102,18 @@ local function asRoot(reason, fn, ...)
     end
     return true, a, b
 end
+
+-- logika wspolna z wersja pikselowa (tapety, typy plikow, konta, system)
+local C = dofile(fs.combine((type(app) == "table" and app.dir) or fs.combine(iskra.root, "apps/settings"), "common.lua")) {
+    gui = gui, users = users, root = iskra.root, wallpaperLib = wallpaperLib,
+    say = say, asRoot = asRoot,
+    prompt = function(t, text, default, mask)
+        if mask then return ui.password(t, text) end
+        return ui.prompt(t, text, default)
+    end,
+    confirm = function(t, text, yes, no) return ui.confirm(t, text, yes, no) end,
+    menu = function(x, y, items) return ui.menu(x, y, items) end,
+}
 
 -- ---------------------------------------------------------------------
 -- Kontrolki
@@ -237,78 +250,19 @@ end
 -- ---------------------------------------------------------------------
 -- Strony
 -- ---------------------------------------------------------------------
-local function wallpaperName(path)
-    if not path then return "Jednolity kolor" end
-    local name = fs.getName(path)
-    local preset = fs.combine(iskra.root, "wallpapers")
-    if fs.getDir(fs.combine(path, "")) == fs.combine(preset, "") then
-        return (name:gsub("%.[^.]+$", ""))
-    end
-    return name
-end
-
--- Obrazki do wyboru: wbudowane tapety + pliki .nfp/.nft/.bimg/.iwp z katalogu
--- domowego (do 4 poziomow, bez ukrytych folderow).
-local function findWallpapers()
-    local list = { { label = "Brak (sam kolor)", path = nil } }
-    local presets = fs.combine(iskra.root, "wallpapers")
-    if fs.isDir(presets) then
-        local names = fs.list(presets)
-        table.sort(names)
-        for _, n in ipairs(names) do
-            if wallpaperLib.EXT[wallpaperLib.ext(n) or ""] then
-                list[#list + 1] = { label = n:gsub("%.[^.]+$", ""), path = "/" .. fs.combine(presets, n), preset = true }
-            end
-        end
-    end
-    local home = gui.home()
-    local found = 0
-    local function scan(dir, depth)
-        if depth > 4 or found >= 60 then return end
-        local ok, names = pcall(fs.list, dir)
-        if not ok then return end
-        table.sort(names)
-        for _, n in ipairs(names) do
-            local p = fs.combine(dir, n)
-            if fs.isDir(p) then
-                if n:sub(1, 1) ~= "." then scan(p, depth + 1) end
-            elseif wallpaperLib.EXT[wallpaperLib.ext(n) or ""] then
-                found = found + 1
-                local rel = p:sub(#fs.combine(home, "") + 2)
-                list[#list + 1] = { label = "~/" .. rel, path = "/" .. p }
-            end
-        end
-    end
-    scan(fs.combine(home, ""), 1)
-    -- biezaca tapeta spoza listy (np. ustawiona z Plikow)
-    local cur = gui.config("wallpaperImage")
-    if cur then
-        local known = false
-        for _, e in ipairs(list) do if e.path == cur then known = true end end
-        if not known then list[#list + 1] = { label = cur, path = cur } end
-    end
-    return list
-end
-
 -- Podglad: tapeta liczona dla prawdziwego ekranu i zmniejszona do ramki.
 local function previewLines(path, mode, base, pw, ph)
     local scr = kernel.screen()
     local key = table.concat({ tostring(path), mode, base, pw, ph, scr.w, scr.h }, "|")
     if preview.key == key then return preview.lines, preview.err end
     preview.key, preview.lines, preview.err = key, nil, nil
-    local img, err
+    local img
     if path then
-        local h = fs.open(path, "rb")
-        if h then
-            local data = h.readAll() or ""
-            h.close()
-            img, err = wallpaperLib.parse(data, wallpaperLib.ext(path))
-        else
-            err = "Nie mozna otworzyc pliku"
-        end
+        local err
+        img, err = C.loadWallpaper(path)
         if not img then
-            preview.err = err
-            return nil, err
+            preview.err = ui.ascii(err)
+            return nil, preview.err
         end
     end
     local full = wallpaperLib.render(img, mode, scr.w, scr.h - 1, base)
@@ -381,7 +335,7 @@ end
 
 local function drawWallpaper(y)
     y = pageTitle(y, "Tapeta")
-    wpList = wpList or findWallpapers()
+    wpList = wpList or C.findWallpapers()
     local cur = gui.config("wallpaperImage")
     local mode = gui.config("wallpaperMode")
     local base = colors.toBlit(gui.config("wallpaper"))
@@ -416,7 +370,7 @@ local function drawWallpaper(y)
     end
     local tx = L + pw + 2
     local tw = R - tx + 1
-    label(y + 1, wallpaperName(cur), tw, P.text, tx)
+    label(y + 1, C.wallpaperName(cur), tw, P.text, tx)
     -- tapeta rysowana (.iwp) zawsze wypelnia ekran - tryb nie ma znaczenia
     local drawn = cur and wallpaperLib.ext(cur) == "iwp"
     label(y + 2, drawn and (gui.graphics() and "Rysowana" or "Rysowana (uproszcz.)")
@@ -473,50 +427,10 @@ local function drawDesktop(y)
     return footer(y + 1, "Ikony mozna tez przeciagac myszka po pulpicie.")
 end
 
--- Rozszerzenia znane aplikacjom + te wybrane przez uzytkownika.
-local function fileTypes()
-    local apps = gui.apps()
-    local assoc = gui.assoc()
-    local exts, seen = {}, {}
-    local function addExt(e)
-        if e ~= "*" and e ~= "dir" and e ~= "" and not seen[e] then
-            seen[e] = true
-            exts[#exts + 1] = e
-        end
-    end
-    for _, app in ipairs(apps) do
-        for _, e in ipairs(app.opens or {}) do addExt(e) end
-    end
-    for e in pairs(assoc) do addExt(e) end
-    table.sort(exts)
-    local out = {}
-    for _, e in ipairs(exts) do
-        local best, any = {}, {}
-        for _, app in ipairs(apps) do
-            local hit = false
-            for _, o in ipairs(app.opens or {}) do
-                if o == e then hit = "best" elseif o == "*" and not hit then hit = "any" end
-            end
-            if hit == "best" then best[#best + 1] = app elseif hit == "any" then any[#any + 1] = app end
-        end
-        for _, app in ipairs(any) do best[#best + 1] = app end
-        local cur = assoc[e]
-        local name
-        for _, app in ipairs(best) do
-            if app.id == cur then name = app.name end
-        end
-        out[#out + 1] = {
-            ext = e, handlers = best, chosen = cur ~= nil,
-            app = name or (best[1] and best[1].name) or "-",
-        }
-    end
-    return out
-end
-
 local function drawFiles(y)
     y = pageTitle(y, "Pliki")
     y = header(y, "Domyslne aplikacje")
-    local types = fileTypes()
+    local types = C.fileTypes()
     card(y, #types)
     for i, t in ipairs(types) do
         local ry = y + i - 1
@@ -564,8 +478,7 @@ local function drawUsers(y)
     y = pageTitle(y, "Uzytkownicy")
     y = header(y, "Konta w systemie")
     local list = users.list()
-    local sessions = {}
-    for _, s in ipairs(gui.sessions()) do sessions[s.user] = s.active and "aktywny" or "zalogowany" end
+    local sessions = C.sessionStates()
     card(y, #list)
     for i, name in ipairs(list) do
         local ry = y + i - 1
@@ -580,10 +493,6 @@ local function drawUsers(y)
     card(y, 1)
     actionRow("useradd", y, "Dodaj konto...")
     return footer(y + 1, "Kliknij konto, aby zmienic haslo albo je usunac. Zmiany wymagaja hasla roota.")
-end
-
-local function autostart()
-    return fs.exists("/startup/iskra.lua")
 end
 
 local function drawSystem(y)
@@ -605,7 +514,7 @@ local function drawSystem(y)
     local ry = y
     label(ry, "Uruchamiaj przy starcie", R - L - 5)
     hb:add("autostart", cardX, ry, cardW, 1)
-    switch("autostart", R - 3, ry, autostart())
+    switch("autostart", R - 3, ry, C.autostart())
     ry = ry + 1
     local def = settings.get("iskra.theme") == "dark" and "deftheme:dark" or "deftheme:light"
     local opts = { { id = "deftheme:light", label = "Jasny" }, { id = "deftheme:dark", label = "Ciemny" } }
@@ -758,115 +667,15 @@ local function openPage(id)
     if id == "wallpaper" then wpList = nil end
 end
 
+-- zmiana wlasnego hasla (sprawdzenie i komunikaty - common.lua)
 local function changePassword()
-    local v = form:values()
-    local me = gui.user()
-    if v.new == "" then return say("Nowe haslo nie moze byc puste", "error") end
-    if v.new ~= v.new2 then
-        form:set("new2", "")
-        return say("Hasla sie roznia", "error")
-    end
-    local ok, err = users.setPassword(me, v.new, v.old)
-    if ok then
-        say("Haslo zostalo zmienione")
+    local r = C.changePassword(form:values())
+    if r == "ok" then
         form = nil
-    else
-        say(err, "error")
-        if form.fields[1].id == "old" then form:set("old", "") end
-    end
-end
-
-local function addUser()
-    local name = ui.prompt("Nowe konto", "Nazwa konta (male litery, cyfry):", "")
-    if not name or name == "" then return end
-    local ok, err = users.validName(name)
-    if not ok then return say(err, "error") end
-    if users.exists(name) then return say("Konto " .. name .. " juz istnieje", "error") end
-    local pw = ui.password("Nowe konto", "Haslo dla " .. name .. ":")
-    if not pw or pw == "" then return end
-    local pw2 = ui.password("Nowe konto", "Powtorz haslo:")
-    if pw ~= pw2 then return say("Hasla sie roznia", "error") end
-    local done, res, rerr = asRoot("Dodawanie kont wymaga hasla roota.", users.add, name, pw)
-    if done then
-        if res then say("Dodano konto " .. name) else say(rerr, "error") end
-    end
-end
-
-local function userPassword(name)
-    local pw = ui.password("Zmiana hasla", "Nowe haslo dla " .. name .. ":")
-    if not pw or pw == "" then return end
-    local pw2 = ui.password("Zmiana hasla", "Powtorz haslo:")
-    if pw ~= pw2 then return say("Hasla sie roznia", "error") end
-    local done, res, rerr = asRoot("Zmiana hasla innego konta wymaga hasla roota.", users.setPassword, name, pw)
-    if done then
-        if res then say("Zmieniono haslo: " .. name) else say(rerr, "error") end
-    end
-end
-
-local function delUser(name)
-    if name == "root" then return end
-    for _, s in ipairs(gui.sessions()) do
-        if s.user == name then return say(name .. " jest zalogowany - najpierw sie wyloguje", "error") end
-    end
-    if not ui.confirm("Usun konto", "Usunac konto " .. name .. "?", "Usun", "Anuluj") then return end
-    local wipe = ui.confirm("Usun konto", "Usunac tez pliki z katalogu " .. users.home(name) .. "?", "Usun pliki", "Zostaw")
-    local done, res, rerr = asRoot("Usuwanie kont wymaga hasla roota.", function()
-        local ok, err = users.remove(name)
-        if ok and wipe then users.removeHome(name) end
-        return ok, err
-    end)
-    if done then
-        if res then say("Usunieto konto " .. name) else say(rerr, "error") end
-    end
-end
-
-local function userMenu(name, x, y)
-    local c = ui.menu(x, y, {
-        { label = "Zmien haslo..." },
-        { label = "Usun konto...", disabled = name == "root" },
-    })
-    if c == 1 then userPassword(name) elseif c == 2 then delUser(name) end
-end
-
-local function setAutostart(on)
-    local done, res = asRoot("Zmiana autostartu wymaga hasla roota.", function()
-        if on then
-            if fs.exists("/startup") and not fs.isDir("/startup") then
-                error("Plik /startup juz istnieje - dopisz do niego: shell.run(\"/iskra.lua\")", 0)
-            end
-            if not fs.isDir("/startup") then fs.makeDir("/startup") end
-            local h = assert(fs.open("/startup/iskra.lua", "w"))
-            h.write('shell.run("' .. iskra.root:gsub("/iskra$", "") .. '/iskra.lua")\n')
-            h.close()
-        elseif fs.exists("/startup/iskra.lua") then
-            fs.delete("/startup/iskra.lua")
-        end
-        return true
-    end)
-    if done and res then say(on and "Autostart wlaczony" or "Autostart wylaczony") end
-end
-
-local function setSystemSetting(key, value, text)
-    local done, res = asRoot("Ustawienia systemu wymagaja hasla roota.", function()
-        settings.set(key, value)
-        return settings.save()
-    end)
-    if done then
-        if res then say(text) else say("Nie udalo sie zapisac ustawien", "error") end
-    end
-end
-
-local function chooseApp(t, x, y)
-    local items = { { label = "Automatycznie" }, "-" }
-    for _, app in ipairs(t.handlers) do items[#items + 1] = { label = app.name } end
-    local c = ui.menu(x, y, items)
-    if c == 1 then
-        gui.setAssoc(t.ext, nil)
-        say("Pliki ." .. t.ext .. ": wybor automatyczny")
-    elseif c and c > 2 then
-        local app = t.handlers[c - 2]
-        gui.setAssoc(t.ext, app.id)
-        say("Pliki ." .. t.ext .. ": " .. app.name)
+    elseif r == "mismatch" then
+        form:set("new2", "")
+    elseif r == "failed" and form.fields[1].id == "old" then
+        form:set("old", "")
     end
 end
 
@@ -882,16 +691,6 @@ local function onClick(button, x, y)
         openPage(id:sub(6))
     elseif id == "back" then
         openPage(nil)
-    elseif id:sub(1, 6) == "theme:" then
-        gui.setConfig("theme", id:sub(7))
-    elseif id:sub(1, 3) == "wp:" then
-        local v = id:sub(4)
-        gui.setConfig("wallpaper", v ~= "default" and tonumber(v) or nil)
-    elseif id == "shadows" then
-        gui.setConfig("shadows", gui.config("shadows") == false)
-    elseif id == "wpitem" then
-        local ok, err = gui.setWallpaperImage(data.path)
-        if not ok then say(err, "error") end
     elseif id == "wpmode" then
         local items = {}
         for _, m in ipairs(wallpaperLib.MODES) do
@@ -902,46 +701,15 @@ local function onClick(button, x, y)
     elseif id == "wprescan" then
         wpList = nil
     elseif id == "wppath" then
-        local path = ui.prompt("Tapeta z pliku", "Sciezka do .nfp, .nft, .bimg albo .iwp:", gui.home() .. "/")
-        if path and path ~= "" then
-            if path:sub(1, 1) ~= "/" then path = fs.combine(gui.home(), path) end
-            local ok, err = gui.setWallpaperImage(path)
-            if ok then wpList = nil else say(err, "error") end
-        end
-    elseif id:sub(1, 6) == "clock:" then
-        gui.setConfig("clock", id:sub(7))
-    elseif id:sub(1, 5) == "icon:" then
-        local appId = id:sub(6)
-        for _, app in ipairs(gui.apps()) do
-            if app.id == appId then gui.setDesktopApp(appId, not app.desktop) end
-        end
-    elseif id == "arrange" then
-        gui.resetIcons()
-        say("Ikony uporzadkowane")
+        if C.wallpaperFromFile() then wpList = nil end
     elseif id == "type" then
-        chooseApp(data, x, y + 1)
+        C.chooseApp(data, x, y + 1)
     elseif id == "passwd" then
         changePassword()
-    elseif id == "lock" then
-        gui.lock()
-    elseif id == "logout" then
-        if ui.confirm("Wyloguj", "Zamknac wszystkie programy i wylogowac?", "Wyloguj", "Anuluj") then
-            gui.logout()
-        end
     elseif id == "user" then
-        userMenu(data, x, y + 1)
-    elseif id == "useradd" then
-        addUser()
-    elseif id == "autostart" then
-        setAutostart(not autostart())
-    elseif id:sub(1, 9) == "deftheme:" then
-        setSystemSetting("iskra.theme", id:sub(10), "Zapisano motyw dla nowych kont")
-    elseif id == "label" then
-        local label = ui.prompt("Etykieta komputera", "Nowa etykieta (puste = brak):", os.getComputerLabel() or "")
-        if label then
-            local done = asRoot("Zmiana etykiety wymaga hasla roota.", os.setComputerLabel, label ~= "" and label or nil)
-            if done then say("Zmieniono etykiete") end
-        end
+        C.userMenu(data, x, y + 1)
+    else
+        C.click(id, data) -- motyw, tapeta, ikony, konta, system (common.lua)
     end
 end
 
