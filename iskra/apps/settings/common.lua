@@ -3,7 +3,8 @@
   i tekstowej (tui.lua)
 
   Bez rysowania: lista tapet, typy plikow, autostart, ustawienia systemu,
-  konta i proste akcje przyciskow. Obie wersje laduja modul tak samo:
+  konta, aplikacje (lib/appman.lua) i proste akcje przyciskow. Obie wersje
+  laduja modul tak samo:
 
       local C = dofile(fs.combine(dir, "common.lua")) {
           gui = gui, users = iskra.users, root = iskra.root, wallpaperLib = wallpaperLib,
@@ -303,6 +304,51 @@ return function(h)
     end
 
     -- -----------------------------------------------------------------
+    -- Aplikacje (lib/appman.lua): odinstalowanie; instalacja - pobieranie
+    -- w tle (appman.download w zadaniu lib/update.lua), potem zapis jako root
+    -- -----------------------------------------------------------------
+    local appman = dofile(fs.combine(ROOT, "lib/appman.lua"))
+    C.appman = appman
+    local APP_ROOT = "Instalowanie i odinstalowywanie aplikacji wymaga hasła roota."
+    C.APP_ROOT = APP_ROOT
+
+    -- Lista aplikacji: { id, name, desc, system, installed, external, user, dir, group }
+    -- (group: 1 - systemowe, 2 - z repozytorium, 3 - zewnetrzne).
+    function C.apps() return appman.list(gui.home()) end
+    C.APP_GROUPS = { "Systemowe", "Z repozytorium", "Zewnętrzne" }
+
+    -- Odinstalowanie z potwierdzeniem; true, gdy aplikacje usunieto.
+    function C.uninstallApp(a)
+        if not a or not a.installed or a.system then return false end
+        local text = a.external
+            and "Tej aplikacji nie ma w repozytorium systemu - później nie da się jej zainstalować ponownie."
+            or "Aplikacja zniknie z menu Start i z pulpitu. Można ją później zainstalować ponownie."
+        if not h.confirm("Odinstalować " .. a.name .. "?", text, "Odinstaluj", "Anuluj", true) then return false end
+        local ok, err
+        if appman.needsRoot(a) then
+            local done, r1, r2 = asRoot(APP_ROOT, appman.uninstall, a.id, gui.home())
+            if not done then return false end
+            ok, err = r1, r2
+        else
+            ok, err = appman.uninstall(a.id, gui.home())
+        end
+        if ok then say("Odinstalowano " .. a.name) else say(err or "Nie udało się odinstalować", "error") end
+        return ok and true or false
+    end
+
+    -- Zapis pobranej paczki aplikacji (appman.download) jako root.
+    function C.finishInstall(pkg, name)
+        local done, n, err = asRoot(APP_ROOT, appman.install, pkg)
+        if not done then return false end
+        if n then
+            say("Zainstalowano " .. name)
+            return true
+        end
+        say("Instalacja nie powiodła się: " .. tostring(err), "error")
+        return false
+    end
+
+    -- -----------------------------------------------------------------
     -- Proste akcje przyciskow (takie same w obu wersjach)
     -- -----------------------------------------------------------------
     -- id i data strefy klikniecia; false, gdy to nie wspolna akcja.
@@ -324,6 +370,8 @@ return function(h)
             for _, a in ipairs(gui.apps()) do
                 if a.id == appId then gui.setDesktopApp(appId, not a.desktop) end
             end
+        elseif id == "trashicon" then
+            gui.setConfig("trashIcon", gui.config("trashIcon") == false)
         elseif id == "arrange" then
             gui.resetIcons()
             say("Ikony uporządkowane")

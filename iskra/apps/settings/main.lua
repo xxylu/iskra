@@ -12,15 +12,17 @@
 
   Strony:
     Konto       - zmiana wlasnego hasla, blokada ekranu, wylogowanie
+    System      - autostart, domyslny motyw, etykieta komputera (jako root)
+    Aplikacje   - instalowanie z repozytorium i odinstalowywanie aplikacji
+                  (lib/appman.lua; systemowych nie mozna odinstalowac)
+    Uaktualnienia - nowa wersja z GitHuba (lib/update.lua), instalacja jako root
+    Uzytkownicy - konta w systemie (dodawanie, usuwanie, hasla - jako root)
     Wyglad      - motyw jasny / ciemny, zegar na pasku zadan, cienie
     Tapeta      - obrazek (podglad w pikselach), tryb wyswietlania, kolor tla
     Ekran       - rozdzielczosc i skala pulpitu, monitory i kopia pulpitu
                   na nich (gui.display / gui.setDisplay, gui/display.lua)
-    Pulpit      - ktore aplikacje maja ikone na pulpicie, porzadkowanie ikon
+    Pulpit      - ktore aplikacje maja ikone na pulpicie, kosz, porzadkowanie
     Pliki       - domyslne aplikacje dla rozszerzen plikow
-    Uzytkownicy - konta w systemie (dodawanie, usuwanie, hasla - jako root)
-    System      - autostart, domyslny motyw, etykieta komputera (jako root)
-    Uaktualnienia - nowa wersja z GitHuba (lib/update.lua), instalacja jako root
 
   Ustawienia wygladu, pulpitu i plikow sa osobne dla kazdego uzytkownika
   (~/.iskra/config). Zmiany systemowe wymagaja hasla roota.
@@ -67,7 +69,7 @@ local THEMES = pui.THEMES   -- wspolne kolory wszystkich aplikacji
 -- kolory ikon kategorii i awatarow
 local CAT = {
     account = 0xAF52DE, look = 0x0A84FF, wallpaper = 0x32ADE6, display = 0x30B0C7, desktop = 0x5E5CE6,
-    files = 0xFF9F0A, users = 0x34C759, system = 0x8E8E93, updates = 0xFF453A,
+    files = 0xFF9F0A, users = 0x34C759, system = 0x8E8E93, updates = 0xFF453A, apps = 0x00A6A0,
 }
 
 local TH, kit, themeName = {}, nil, nil
@@ -92,14 +94,15 @@ end
 -- ---------------------------------------------------------------------
 local ACCOUNT = { id = "account", label = "Konto", sym = "person" }
 local PAGES = {
-    { id = "look", label = "Wygląd", sym = "look" },
+    { id = "system", label = "System", sym = "gear" },
+    { id = "apps", label = "Aplikacje", sym = "download" },
+    { id = "updates", label = "Uaktualnienia", sym = "refresh" },
+    { id = "users", label = "Użytkownicy", sym = "users", group = true },
+    { id = "look", label = "Wygląd", sym = "look", group = true },
     { id = "wallpaper", label = "Tapeta", sym = "picture" },
     { id = "display", label = "Ekran", sym = "monitor" },
     { id = "desktop", label = "Pulpit", sym = "grid" },
     { id = "files", label = "Pliki", sym = "folder" },
-    { id = "users", label = "Użytkownicy", sym = "users", group = true },
-    { id = "system", label = "System", sym = "gear" },
-    { id = "updates", label = "Uaktualnienia", sym = "refresh" },
 }
 local ORDER = { ACCOUNT }
 for _, p in ipairs(PAGES) do ORDER[#ORDER + 1] = p end
@@ -515,6 +518,11 @@ local function drawDesktop(y)
     y = y + #list * RH
     y = footer(y, "Zaznaczone aplikacje mają ikonę na pulpicie.") + 6
     card(y, RH)
+    rowZone("trashicon", y)
+    label(y, "Kosz na pulpicie", R - L - 30)
+    switch("trashicon", R - 23, y + 2, gui.config("trashIcon") ~= false)
+    y = y + RH + 12
+    card(y, RH)
     actionRow("arrange", y, "Uporządkuj ikony")
     return footer(y + RH, "Ikony można też przeciągać myszką po pulpicie.")
 end
@@ -769,6 +777,75 @@ end
 -- stan: idle | checking | uptodate | available | downloading | installed
 local upd = { state = "idle" }
 
+-- ---------------------------------------------------------------------
+-- Aplikacje: instalowanie i odinstalowywanie (common.lua, lib/appman.lua)
+-- ---------------------------------------------------------------------
+local apps = { list = nil, task = nil, id = nil }   -- list - lista z C.apps()
+local AH = 28                                       -- wysokosc wiersza aplikacji
+
+-- wiersz aplikacji: ikona, nazwa, opis i przycisk (albo stan) po prawej
+local function appRow(a, ry)
+    local busy = apps.task ~= nil
+    if a.installed then
+        appIcon(a, L, ry + 8)
+    else
+        -- niezainstalowana: wyszarzona
+        S:rrect(L, ry + 8, 12, 12, 3, TH.sep, pal)
+        local ch = (a.name or "?"):sub(1, 1):upper()
+        S:text(F, L + floor((12 - F:width(ch, true)) / 2), ry + 11, ch, TH.sub, true)
+    end
+    local rx = R + 1
+    if apps.id == a.id and apps.task then
+        local t = apps.task
+        local st = t.total > 0 and ("Pobieranie " .. t.count .. " z " .. t.total) or "Łączenie..."
+        rx = rightText(R, ry + 5, st, TH.accent)
+    elseif a.system and a.installed then
+        rx = rightText(R, ry + 5, "Systemowa", TH.sub)
+    elseif a.installed then
+        local w = F:width("Odinstaluj") + 16
+        rx = R + 1 - w
+        if busy then
+            kit:button(S, rx, ry + 7, "Odinstaluj", nil, w, false, TH.card)
+        else
+            button("app:uninstall", rx, ry + 7, "Odinstaluj", nil, a)
+        end
+    else
+        local w = F:width("Zainstaluj") + 16
+        rx = R + 1 - w
+        kit:button(S, rx, ry + 7, "Zainstaluj", "primary", w, hover == "app:install:" .. a.id and not busy, TH.card)
+        if not busy then hb:add("app:install", rx, ry + 7, w, 15, a, "app:install:" .. a.id) end
+    end
+    local tx, tw = L + 18, rx - L - 18 - 6
+    local fg = a.installed and TH.text or TH.sub
+    S:text(F, tx, ry + 6, F:fit(a.name, tw, true), fg, true)
+    S:text(F, tx, ry + 17, F:fit(a.desc or "", tw), a.installed and TH.sub or TH.menuDisabled)
+end
+
+local function drawApps(y)
+    y = title(y, "Aplikacje")
+    if not apps.list then apps.list = C.apps() end
+    local groups = {}
+    for _, a in ipairs(apps.list) do
+        groups[a.group] = groups[a.group] or {}
+        table.insert(groups[a.group], a)
+    end
+    for gi = 1, 3 do
+        local g = groups[gi]
+        if g then
+            y = header(y, C.APP_GROUPS[gi])
+            card(y, #g * AH)
+            for i, a in ipairs(g) do
+                local ry = y + (i - 1) * AH
+                if i > 1 then S:fill(L + 18, ry, R - L - 17, 1, TH.sep) end
+                appRow(a, ry)
+            end
+            y = y + #g * AH + 12
+        end
+    end
+    return footer(y - 12, "Aplikacje instaluje się z repozytorium github.com/" .. updLib.source()
+        .. ". Aplikacji systemowych nie można odinstalować. Zmiany wymagają hasła roota.")
+end
+
 local function drawUpdates(y)
     y = title(y, "Uaktualnienia")
     local cur = updLib.current()
@@ -895,7 +972,7 @@ end
 local DRAW = {
     look = drawLook, wallpaper = drawWallpaper, desktop = drawDesktop, files = drawFiles,
     account = drawAccount, users = drawUsers, system = drawSystem,
-    display = drawDisplay, updates = drawUpdates,
+    display = drawDisplay, updates = drawUpdates, apps = drawApps,
 }
 
 local function drawSidebar()
@@ -976,7 +1053,7 @@ end
 local function render()
     PW, PH = S.w, S.h
     wide = PW >= 270
-    if wide and not page then page = "look" end
+    if wide and not page then page = PAGES[1].id end
     hb:clear()
     S:unclip()
     S:fill(0, 0, PW, PH, TH.page)
@@ -1025,13 +1102,21 @@ end
 local function present() S:present(term) end
 appCtx.render, appCtx.present = render, present
 
--- Postep zadania uaktualnien (lib/update.lua): po zakonczeniu nastepny krok.
-local updStep
+-- Postep zadan w tle (uaktualnienia, instalacja aplikacji - lib/update.lua):
+-- po zakonczeniu nastepny krok.
+local updStep, appStep
 local function updEvent(ev)
     local t = upd.task
-    if not (t and t:event(ev)) then return false end
-    if t.done then updStep() end
-    return true
+    if t and t:event(ev) then
+        if t.done then updStep() end
+        return true
+    end
+    t = apps.task
+    if t and t:event(ev) then
+        if t.done then appStep() end
+        return true
+    end
+    return false
 end
 
 -- zdarzenia, ktore przychodza, gdy otwarte jest menu albo dialog
@@ -1068,6 +1153,7 @@ local function openPage(id)
     form = nil
     setFocus(nil)
     if id == "wallpaper" then wpList = nil end
+    if id == "apps" then apps.list = nil end
 end
 
 -- zmiana wlasnego hasla (sprawdzenie i komunikaty - common.lua)
@@ -1198,6 +1284,33 @@ function updStep()
     end
 end
 
+-- Aplikacje: pobrana paczka -> zapis jako root.
+function appStep()
+    local t = apps.task
+    if not t or not t.done then return end
+    local id = apps.id
+    apps.task, apps.id = nil, nil
+    local a = nil
+    for _, e in ipairs(apps.list or {}) do if e.id == id then a = e end end
+    if t.cancelled then return end
+    if not t.ok then
+        say("Instalacja nie powiodła się: " .. tostring(t.err), "error")
+        return
+    end
+    C.finishInstall(t.result, a and a.name or id)
+    appIcons[id] = nil
+    apps.list = nil
+end
+
+local function appInstall(a)
+    if apps.task or not a then return end
+    -- haslo roota od razu (zapamietane na kilka minut - wystarczy do zapisu)
+    if not asRoot(C.APP_ROOT, function() return true end) then return end
+    apps.id = a.id
+    apps.task = updLib.task(C.appman.download, a.id)
+    appStep()
+end
+
 local function updCheck()
     if upd.task then return end
     upd.state, upd.err, upd.check = "checking", nil, nil
@@ -1253,6 +1366,13 @@ local function onClick(button, x, y)
         C.userMenu(data, x, y + 4)
     elseif id:sub(1, 5) == "disp:" then
         displayClick(id, z)
+    elseif id == "app:install" then
+        appInstall(data)
+    elseif id == "app:uninstall" then
+        if C.uninstallApp(data) then
+            appIcons[data.id] = nil
+        end
+        apps.list = nil
     elseif id == "upd:check" then
         updCheck()
     elseif id == "upd:install" then
@@ -1355,6 +1475,7 @@ while true do
         dirty = page == "display"
     elseif name == "iskra_focus" then
         if not ev[2] then hover = nil end
+        if ev[2] and page == "apps" and not apps.task then apps.list = nil end
     else
         dirty = false
     end

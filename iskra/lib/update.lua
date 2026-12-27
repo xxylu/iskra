@@ -20,7 +20,12 @@
       update.install(paczka)                   -- zapis plikow (jako root)
 
   Instalacja pomija dane uzytkownikow (home/, root/, iskra/etc/ - konta,
-  ustawienia ekranu) i pliki tymczasowe.
+  ustawienia ekranu), pliki tymczasowe, instalator i aplikacje
+  odinstalowane w Ustawieniach (lib/appman.lua - iskra/etc/apps).
+
+  Dla instalatora i menedzera aplikacji: update.ref(t) - commit galezi,
+  update.tree(t, repo, ref) - sciezki plikow, update.fetchFiles(t, repo,
+  ref, paths) - zawartosc plikow (t.count / t.total - postep).
 ]]
 
 local update = {}
@@ -29,7 +34,10 @@ update.REPO = "xxylu/iskra"
 update.BRANCH = "main"
 update.FILE = ".version"
 -- tych sciezek instalacja nie nadpisuje (dane uzytkownikow i komputera)
-update.KEEP = { "home/", "root/", "tmp/", "iskra/etc/", ".settings", ".git/", ".github/" }
+update.KEEP = { "home/", "root/", "tmp/", "iskra/etc/", ".settings", ".git/", ".github/",
+    "install.lua", "installer/", ".gitignore", "README.md", "startup/" }   -- startup: autostart ustawia uzytkownik
+-- odinstalowane aplikacje (zapisuje lib/appman.lua): { removed = { id = { name } } }
+update.APPS_STATE = "iskra/etc/apps"
 
 local API = "https://api.github.com/repos/"
 local RAW = "https://raw.githubusercontent.com/"
@@ -255,64 +263,59 @@ local function fetch(t, url, headers)
 end
 
 -- ---------------------------------------------------------------------
--- Sprawdzanie i pobieranie
+-- Repozytorium: commit, lista plikow, pobieranie
 -- ---------------------------------------------------------------------
---[[ Zadanie: sprawdza wersje w repozytorium. Wynik: { remote, current,
-     newer, repo, ref } (ref - commit, z ktorego pochodzi plik). ]]
-function update.check(t)
-    t.status = "Sprawdzanie..."
-    local repo, branch = update.source()
-    -- biezacy commit galezi (raw.githubusercontent trzyma pliki galezi
-    -- w pamieci podrecznej kilka minut, a plik z konkretnego commitu - nie)
-    local ref = branch
+--[[ Biezacy commit galezi (raw.githubusercontent trzyma pliki galezi
+     w pamieci podrecznej kilka minut, a plik z konkretnego commitu - nie).
+     Bez dostepu do API - nazwa galezi. ]]
+function update.ref(t, repo, branch)
+    if not repo then repo, branch = update.source() end
     local sha = fetch(t, API .. repo .. "/commits/" .. branch, { Accept = "application/vnd.github.sha" })
-    if sha and sha:match("^%x+$") and #sha >= 40 then ref = sha:sub(1, 40) end
-    local body, err, code = fetch(t, RAW .. repo .. "/" .. ref .. "/" .. update.FILE)
-    if not body then
-        if code == 404 then error("W repozytorium " .. repo .. " nie ma pliku " .. update.FILE, 0) end
-        error(netError(err, code), 0)
-    end
-    local remote, perr = update.parse(body)
-    if not remote then error("Plik " .. update.FILE .. " w repozytorium: " .. perr, 0) end
-    local current = update.current()
-    return {
-        remote = remote, current = current, repo = repo, ref = ref,
-        newer = update.compare(remote.version, current.version) > 0,
-    }
+    -- SHA-1 (40 znakow) albo SHA-256 (64 znaki - repozytoria w formacie sha256)
+    sha = sha and sha:match("^%s*(%x+)%s*$")
+    if sha and (#sha == 40 or #sha == 64) then return sha end
+    return branch
 end
 
--- Czy plik z repozytorium nalezy do systemu (a nie do danych uzytkownikow)?
-function update.wanted(path)
-    for _, p in ipairs(update.KEEP) do
-        if path == p or path:sub(1, #p) == p or (p:sub(-1) == "/" and path == p:sub(1, -2)) then return false end
-    end
-    local name = path:match("[^/]+$") or path
-    if name == ".DS_Store" or path:find("^%.idea/") or path:find("/%.idea/") then return false end
-    return true
+-- Adres pliku z repozytorium w danym commicie.
+function update.rawUrl(repo, ref, path)
+    return RAW .. repo .. "/" .. ref .. "/" .. path:gsub("[^%w%-%._~/]", function(c)
+        return ("%%%02X"):format(c:byte())
+    end)
 end
 
---[[ Zadanie: pobiera pliki systemu z commitu info.ref. Wynik - paczka
-     { info = remote, files = { { path, data }, ... } } (bez zapisu). ]]
-function update.download(t, info)
+-- Pobiera jeden plik z repozytorium: tresc albo nil, blad, kod HTTP.
+function update.fetchFile(t, repo, ref, path)
+    return fetch(t, update.rawUrl(repo, ref, path))
+end
+
+-- Zadanie: wszystkie pliki (sciezki) w commicie ref, posortowane, i ich
+-- rozmiary (tabela sciezka -> bajty).
+function update.tree(t, repo, ref)
     t.status = "Pobieranie listy plików..."
-    local repo, ref = info.repo, info.ref
     local body, err, code = fetch(t, API .. repo .. "/git/trees/" .. ref .. "?recursive=1",
         { Accept = "application/vnd.github+json" })
     if not body then error("Lista plików: " .. netError(err, code), 0) end
     local tree = textutils.unserializeJSON(body)
     if type(tree) ~= "table" or type(tree.tree) ~= "table" then error("Niepoprawna odpowiedź GitHuba", 0) end
     if tree.truncated then error("Repozytorium ma za dużo plików", 0) end
-    local paths, urls, byUrl = {}, {}, {}
+    local paths, sizes = {}, {}
     for _, e in ipairs(tree.tree) do
-        if e.type == "blob" and type(e.path) == "string" and update.wanted(e.path) then
+        if e.type == "blob" and type(e.path) == "string" then
             paths[#paths + 1] = e.path
+            sizes[e.path] = tonumber(e.size) or 0
         end
     end
     table.sort(paths)
+    return paths, sizes
+end
+
+--[[ Zadanie: pobiera pliki (PARALLEL naraz). Zwraca { { path, data }, ... }
+     w kolejnosci paths; przy bledzie - error. t.count / t.total - postep. ]]
+function update.fetchFiles(t, repo, ref, paths)
+    local urls, byUrl = {}, {}
     for _, p in ipairs(paths) do
-        local url = RAW .. repo .. "/" .. ref .. "/" .. p:gsub("[^%w%-%._~/]", function(c)
-            return ("%%%02X"):format(c:byte())
-        end)
+        local url = update.rawUrl(repo, ref, p)
         urls[#urls + 1] = url
         byUrl[url] = p
     end
@@ -326,21 +329,80 @@ function update.download(t, info)
     if failed then error(failed, 0) end
     local files = {}
     for _, url in ipairs(urls) do files[#files + 1] = { path = byUrl[url], data = res[url].body } end
+    return files
+end
+
+-- ---------------------------------------------------------------------
+-- Sprawdzanie i pobieranie
+-- ---------------------------------------------------------------------
+--[[ Zadanie: sprawdza wersje w repozytorium. Wynik: { remote, current,
+     newer, repo, ref } (ref - commit, z ktorego pochodzi plik). ]]
+function update.check(t)
+    t.status = "Sprawdzanie..."
+    local repo, branch = update.source()
+    local ref = update.ref(t, repo, branch)
+    local body, err, code = update.fetchFile(t, repo, ref, update.FILE)
+    if not body then
+        if code == 404 then error("W repozytorium " .. repo .. " nie ma pliku " .. update.FILE, 0) end
+        error(netError(err, code), 0)
+    end
+    local remote, perr = update.parse(body)
+    if not remote then error("Plik " .. update.FILE .. " w repozytorium: " .. perr, 0) end
+    local current = update.current()
+    return {
+        remote = remote, current = current, repo = repo, ref = ref,
+        newer = update.compare(remote.version, current.version) > 0,
+    }
+end
+
+-- Aplikacje odinstalowane w Ustawieniach (id -> { name }); dir - katalog systemu.
+function update.removedApps(dir)
+    local path = "/" .. fs.combine(dir or "", update.APPS_STATE)
+    if not fs.exists(path) then return {} end
+    local h = fs.open(path, "r")
+    if not h then return {} end
+    local t = textutils.unserialize(h.readAll() or "")
+    h.close()
+    return type(t) == "table" and type(t.removed) == "table" and t.removed or {}
+end
+
+--[[ Czy plik z repozytorium nalezy do systemu (a nie do danych uzytkownikow,
+     instalatora albo odinstalowanej aplikacji)? removed - z removedApps. ]]
+function update.wanted(path, removed)
+    for _, p in ipairs(update.KEEP) do
+        if path == p or path:sub(1, #p) == p or (p:sub(-1) == "/" and path == p:sub(1, -2)) then return false end
+    end
+    local name = path:match("[^/]+$") or path
+    if name == ".DS_Store" or path:find("^%.idea/") or path:find("/%.idea/") then return false end
+    local app = path:match("^iskra/apps/([^/]+)/")
+    if app and removed and removed[app] then return false end
+    return true
+end
+
+--[[ Zadanie: pobiera pliki systemu z commitu info.ref. Wynik - paczka
+     { info = remote, files = { { path, data }, ... } } (bez zapisu). ]]
+function update.download(t, info)
+    local paths = {}
+    local removed = update.removedApps()
+    for _, p in ipairs(update.tree(t, info.repo, info.ref)) do
+        if update.wanted(p, removed) then paths[#paths + 1] = p end
+    end
+    local files = update.fetchFiles(t, info.repo, info.ref, paths)
     t.status = "Pobrano"
-    return { info = info.remote, ref = ref, files = files }
+    return { info = info.remote, ref = info.ref, files = files }
 end
 
 --[[ Zapisuje pobrane pliki (wymaga uprawnien do katalogu systemu - wolaj
      jako root). Plik .version na koncu: jest znakiem udanej instalacji.
-     Zwraca liczbe plikow albo nil i blad. ]]
-function update.install(pkg, dir)
+     onFile(i, n) - postep (opcjonalnie). Zwraca liczbe plikow albo nil i blad. ]]
+function update.install(pkg, dir, onFile)
     local base = "/" .. (dir or "")
     local list, version = {}, nil
     for _, f in ipairs(pkg.files) do
         if f.path == update.FILE then version = f else list[#list + 1] = f end
     end
     list[#list + 1] = version
-    for _, f in ipairs(list) do
+    for i, f in ipairs(list) do
         local path = fs.combine(base, f.path)
         local parent = fs.getDir(path)
         if parent ~= "" and not fs.isDir(parent) then fs.makeDir(parent) end
@@ -348,6 +410,7 @@ function update.install(pkg, dir)
         if not h then return nil, "/" .. path .. ": " .. tostring(err) end
         h.write(f.data)
         h.close()
+        if onFile then onFile(i, #list) end
     end
     return #list
 end

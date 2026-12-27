@@ -12,12 +12,14 @@
 
   Strony:
     Konto       - zmiana wlasnego hasla, blokada ekranu, wylogowanie
+    System      - autostart, tryb ekranu (informacja), etykieta komputera (jako root)
+    Aplikacje   - instalowanie z repozytorium i odinstalowywanie (lib/appman.lua)
+    Uzytkownicy - konta w systemie (dodawanie, usuwanie, hasla - jako root)
     Wyglad      - motyw jasny / ciemny, zegar na pasku zadan, cienie
     Tapeta      - obrazek, tryb wyswietlania i kolor tla
-    Pulpit      - ktore aplikacje maja ikone na pulpicie, porzadkowanie ikon
+    Pulpit      - ktore aplikacje maja ikone na pulpicie, kosz, porzadkowanie ikon
     Pliki       - domyslne aplikacje dla rozszerzen plikow
-    Uzytkownicy - konta w systemie (dodawanie, usuwanie, hasla - jako root)
-    System      - autostart, tryb ekranu (informacja), etykieta komputera (jako root)
+  (uaktualnienia systemu w trybie tekstowym: polecenie update)
 
   Ustawienia wygladu, pulpitu i plikow sa osobne dla kazdego uzytkownika
   (~/.iskra/config). Zmiany systemowe wymagaja hasla roota.
@@ -28,7 +30,7 @@ local users = iskra.users
 local wallpaperLib = dofile(fs.combine(iskra.root, "lib/wallpaper.lua"))
 local hb = ui.hitbox()
 local W, H = term.getSize()
-local page = "look"   -- biezaca strona; nil = lista kategorii (waskie okno)
+local page = "system" -- biezaca strona; nil = lista kategorii (waskie okno)
 local wpList = nil
 local preview = { key = nil, lines = nil, err = nil }
 local message, messageLevel = nil, "ok"
@@ -41,12 +43,13 @@ local SW = 15         -- szerokosc paska bocznego
 
 local ACCOUNT = { id = "account", label = "Konto", icon = "\2", color = colors.magenta }
 local PAGES = {
-    { id = "look", label = "Wyglad", icon = "\4", color = colors.blue },
+    { id = "system", label = "System", icon = "\164", color = colors.gray },
+    { id = "apps", label = "Aplikacje", icon = "\25", color = colors.cyan },
+    { id = "users", label = "Uzytkownicy", icon = "\1", color = colors.green, group = true },
+    { id = "look", label = "Wyglad", icon = "\4", color = colors.blue, group = true },
     { id = "wallpaper", label = "Tapeta", icon = "\30", color = colors.cyan },
     { id = "desktop", label = "Pulpit", icon = "\22", color = colors.purple },
     { id = "files", label = "Pliki", icon = "\26", color = colors.orange },
-    { id = "users", label = "Uzytkownicy", icon = "\1", color = colors.green, group = true },
-    { id = "system", label = "System", icon = "\164", color = colors.gray },
 }
 local ORDER = { ACCOUNT }
 for _, p in ipairs(PAGES) do ORDER[#ORDER + 1] = p end
@@ -423,6 +426,11 @@ local function drawDesktop(y)
     y = y + #list
     y = footer(y, "Zaznaczone aplikacje maja ikone na pulpicie.") + 1
     card(y, 1)
+    label(y, "Kosz na pulpicie", R - L - 5)
+    hb:add("trashicon", cardX, y, cardW, 1)
+    switch("trashicon", R - 3, y, gui.config("trashIcon") ~= false)
+    y = y + 2
+    card(y, 1)
     actionRow("arrange", y, "Uporzadkuj ikony")
     return footer(y + 1, "Ikony mozna tez przeciagac myszka po pulpicie.")
 end
@@ -498,7 +506,7 @@ end
 local function drawSystem(y)
     y = pageTitle(y, "System")
     card(y, 3)
-    icon(L, y, PAGES[#PAGES], P.card)
+    icon(L, y, PAGES[1], P.card)
     label(y, "Iskra OS " .. iskra.version, nil, P.text, L + 2)
     label(y + 1, "Jadro " .. kernel.version, nil, P.sub, L + 2)
     local cl = os.getComputerLabel()
@@ -534,6 +542,45 @@ local function drawSystem(y)
         .. "Domyslny motyw dotyczy nowych kont. Zmiany wymagaja hasla roota.")
 end
 
+-- Aplikacje (common.lua, lib/appman.lua): lista z przyciskami.
+local appList = nil
+local function drawApps(y)
+    y = pageTitle(y, "Aplikacje")
+    if not appList then appList = C.apps() end
+    local groups = {}
+    for _, a in ipairs(appList) do
+        groups[a.group] = groups[a.group] or {}
+        table.insert(groups[a.group], a)
+    end
+    for gi = 1, 3 do
+        local g = groups[gi]
+        if g then
+            y = header(y, ui.ascii(C.APP_GROUPS[gi]))
+            card(y, #g)
+            for i, a in ipairs(g) do
+                local ry = y + i - 1
+                local c = a.installed and (a.color or colors.gray) or P.sub
+                ui.write(L, ry, " ", nil, c == P.card and P.sub or c)
+                local right
+                if a.system and a.installed then
+                    right = "systemowa"
+                    rightText(R, ry, right, P.sub)
+                elseif a.installed then
+                    right = " Odinstaluj "
+                    pill("app:uninstall", R - #right + 1, ry, "Odinstaluj", P.btn, P.btnText, a)
+                else
+                    right = " Zainstaluj "
+                    pill("app:install", R - #right + 1, ry, "Zainstaluj", P.sel, P.selText, a)
+                end
+                label(ry, ui.ascii(a.name), R - L - #right - 3, a.installed and P.text or P.sub, L + 2)
+            end
+            y = y + #g + 1
+        end
+    end
+    return footer(y - 1, "Aplikacje z repozytorium github.com/" .. C.appman.update.source()
+        .. ". Systemowych nie mozna odinstalowac. Zmiany wymagaja hasla roota.")
+end
+
 -- Lista kategorii (waskie okno, jak ekran glowny Ustawien w iOS).
 local function drawRoot(y)
     y = pageTitle(y, "Ustawienia")
@@ -562,7 +609,7 @@ end
 
 local DRAW = {
     look = drawLook, wallpaper = drawWallpaper, desktop = drawDesktop, files = drawFiles,
-    account = drawAccount, users = drawUsers, system = drawSystem,
+    account = drawAccount, users = drawUsers, system = drawSystem, apps = drawApps,
 }
 
 local function drawSidebar()
@@ -603,7 +650,7 @@ local function draw()
     W, H = term.getSize()
     P = PALETTES[ui.themeName] or PALETTES.light
     wide = W >= SIDEBAR_MIN_W
-    if wide and not page then page = "look" end
+    if wide and not page then page = PAGES[1].id end
     hb:clear()
     x0 = wide and SW + 1 or 1
     cw = W - x0 + 1
@@ -665,6 +712,25 @@ local function openPage(id)
     if form then form:blur() end
     form = nil
     if id == "wallpaper" then wpList = nil end
+    if id == "apps" then appList = nil end
+end
+
+-- Instalacja aplikacji: haslo roota, pobieranie (postep na dole), zapis.
+local function installApp(a)
+    if not asRoot(C.APP_ROOT, function() return true end) then return end
+    local upd = C.appman.update
+    local t = upd.task(C.appman.download, a.id)
+    local ok, res = upd.wait(t, function(tt)
+        say(tt.total > 0 and ("Pobieranie " .. tt.count .. " z " .. tt.total) or "Laczenie z repozytorium...")
+        draw()
+    end)
+    message = nil
+    if not ok then
+        say("Instalacja nie powiodla sie: " .. tostring(res), "error")
+    else
+        C.finishInstall(res, a.name)
+    end
+    appList = nil
 end
 
 -- zmiana wlasnego hasla (sprawdzenie i komunikaty - common.lua)
@@ -708,6 +774,11 @@ local function onClick(button, x, y)
         changePassword()
     elseif id == "user" then
         C.userMenu(data, x, y + 1)
+    elseif id == "app:install" then
+        installApp(data)
+    elseif id == "app:uninstall" then
+        C.uninstallApp(data)
+        appList = nil
     else
         C.click(id, data) -- motyw, tapeta, ikony, konta, system (common.lua)
     end
