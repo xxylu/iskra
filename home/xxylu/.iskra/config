@@ -1,33 +1,28 @@
 {
-  assoc = {},
-  shadows = false,
-  wallpaperImage = "/iskra/wallpapers/zorza.iwp",
-  wallpaperMode = "tile",
-  wallpaper = 512,
   pos = {
-    [ "app:taskmgr" ] = {
-      0,
-      3,
-    },
-    [ "app:settings" ] = {
+    [ "app:lua" ] = {
       0,
       4,
     },
-    [ "app:files" ] = {
+    [ "file:tests" ] = {
       0,
-      1,
+      6,
     },
     [ "app:terminal" ] = {
       0,
       0,
     },
+    [ "app:files" ] = {
+      0,
+      1,
+    },
     [ "app:code" ] = {
       0,
       2,
     },
-    [ "file:tests" ] = {
+    [ "app:taskmgr" ] = {
       0,
-      6,
+      3,
     },
     [ "file:logs" ] = {
       0,
@@ -35,16 +30,23 @@
     },
   },
   theme = "dark",
-  clock = "real",
   desktop = {
-    wiadomosci = false,
-    about = false,
-    editor = false,
-    scena3d = false,
-    lua = false,
     zrzuty = false,
-    muzyka = false,
-    gfxdemo = false,
+    editor = false,
+    about = false,
+    settings = false,
     worm = false,
+    gfxdemo = false,
+    lua = true,
+    paint = false,
+    wiadomosci = false,
+    muzyka = false,
+    scena3d = false,
   },
+  assoc = {},
+  shadows = false,
+  wallpaperImage = "/iskra/wallpapers/zorza.iwp",
+  wallpaperMode = "center",
+  clock = "real",
+  wallpaper = 2048,
 }
