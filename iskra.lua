@@ -6,7 +6,7 @@
   Pliki systemu leza w katalogu "iskra" obok tego programu.
 ]]
 
-local VERSION = "2.0"
+local VERSION = "2.0" -- gdy brak pliku .version (numer wersji czytany z niego przy starcie)
 
 if _G.iskra and _G.iskra.running then
     printError("Iskra OS juz dziala.")
@@ -46,6 +46,7 @@ local users = load("lib/users.lua")
 local registry = load("lib/apps.lua")
 local wallpaperLib = load("lib/wallpaper.lua")
 local wm = load("gui/wm.lua")
+VERSION = load("lib/update.lua").current(fs.getDir(shell.getRunningProgram()), VERSION).version
 local init = load("init.lua")
 
 users.setup { fs = rawfs, kernel = kernel, path = "/" .. fs.combine(ROOT, "etc/passwd") }
