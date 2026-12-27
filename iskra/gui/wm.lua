@@ -313,6 +313,12 @@ local function desktopItems(S)
                 px = app.pixelIcon }
         end
     end
+    -- kosz (lib/trash.lua): ikona pusta albo pelna
+    if S.config.trashIcon ~= false and PAL.trash then
+        local kind = PAL.trash.count(S.home) > 0 and "trash_full" or "trash"
+        items[#items + 1] = { key = "trash", trash = true, full = kind == "trash_full", label = "Kosz",
+            rows = registry.kindIcon(kind), px = registry.kindPixelIcon(kind) }
+    end
     local names = fs.isDir(S.desktopDir) and fs.list(S.desktopDir) or {}
     local files = {}
     for _, name in ipairs(names) do
@@ -337,6 +343,7 @@ local function desktopSignature(S)
     for _, name in ipairs(names) do
         parts[#parts + 1] = name .. (fs.isDir(fs.combine(S.desktopDir, name)) and "/" or "")
     end
+    if PAL.trash then parts[#parts + 1] = PAL.trash.count(S.home) > 0 and "#kosz+" or "#kosz" end
     return table.concat(parts, "|")
 end
 
@@ -1060,6 +1067,7 @@ local CONFIG_CHECK = {
     wallpaperMode = function(v) return v == nil or WALLPAPER_MODES[v] == true end,
     clock = function(v) return v == "game" or v == "real" end,
     shadows = function(v) return v == nil or type(v) == "boolean" end,
+    trashIcon = function(v) return v == nil or type(v) == "boolean" end,
 }
 
 local function setConfig(S, key, value)
@@ -1068,6 +1076,7 @@ local function setConfig(S, key, value)
     if not check(value) then return false, "Nieprawidlowa wartosc ustawienia " .. key end
     S.config[key] = value
     saveConfig(S)
+    if key == "trashIcon" then layoutIcons(S) end
     if S == session then
         if key == "theme" then
             applyTheme()
@@ -3060,7 +3069,35 @@ local function desktopMenu(x, y)
     })
 end
 
+-- Przenosi plik z pulpitu do kosza (pliki spoza dysku komputera - okno
+-- usuwania na zawsze).
+function PAL.toTrash(path)
+    local id, err = PAL.trash.put(session.home, path)
+    if id then
+        wm.notify("Przeniesiono do kosza: " .. fs.getName(path), "ok")
+    elseif err == "external" then
+        fileDialog("delete", path, "Usun")
+    else
+        wm.notify(err, "error")
+    end
+    layoutIcons(session)
+end
+function PAL.openTrash() wm.launchApp("files", { PAL.trash.dir(session.home) }) end
+
 local function iconMenu(it, x, y)
+    if it.trash then
+        openMenu("context", x, y, {
+            { label = "Otwórz", icon = "open", action = PAL.openTrash },
+            "-",
+            { label = "Opróżnij kosz...", icon = "trash", danger = true, disabled = not it.full,
+                action = function() fileDialog("emptytrash", session.home, "Kosz") end },
+            { label = "Usuń z pulpitu", action = function()
+                setConfig(session, "trashIcon", false)
+                wm.notify("Ikonę kosza można przywrócić w Ustawieniach", "info")
+            end },
+        }, "Kosz")
+        return
+    end
     if it.app then
         local id = it.app.id
         openMenu("context", x, y, {
@@ -3090,7 +3127,8 @@ local function iconMenu(it, x, y)
                 if not ok then wm.notify(err, "error") end
             end },
         { label = "Zmień nazwę...", icon = "text", action = function() fileDialog("rename", path, "Zmien nazwe") end },
-        { label = "Usuń...", icon = "trash", danger = true, action = function() fileDialog("delete", path, "Usun") end },
+        { label = "Przenieś do kosza", icon = "trash", action = function() PAL.toTrash(path) end },
+        { label = "Usuń na zawsze...", danger = true, action = function() fileDialog("delete", path, "Usun") end },
         "-",
         { label = "Pokaż w Plikach", icon = "folder", action = function() wm.launchApp("files", { session.desktopDir }) end },
     }, pixelOn and it.name or fitName(it.name, 20))
@@ -3236,7 +3274,9 @@ local function onTaskbarClick(button, pos)
 end
 
 local function openIcon(it)
-    if it.app then
+    if it.trash then
+        PAL.openTrash()
+    elseif it.app then
         wm.launchApp(it.app.id)
     else
         wm.openFile(it.file)
@@ -3254,6 +3294,14 @@ local function dropIcon(it, x, y)
         if other.col == col and other.row == row then target = other end
     end
     if target == it then return end
+    -- na kosz: plik do kosza, ikona aplikacji znika z pulpitu
+    if target and target.trash and (it.file or it.app) then
+        if it.file then return PAL.toTrash(it.file) end
+        session.config.desktop[it.app.id] = false
+        saveConfig(session)
+        layoutIcons(session)
+        return wm.notify("Usunięto ikonę " .. it.app.name .. " z pulpitu", "info")
+    end
     if target and target.isDir and it.file then
         local dest = fs.combine(target.file, it.name)
         if fs.exists(dest) then
@@ -3519,7 +3567,7 @@ local function onKeyboard(ev)
         if it and (ev[2] == keys.enter or ev[2] == keys.numPadEnter) then
             openIcon(it)
         elseif it and ev[2] == keys.delete and it.file then
-            fileDialog("delete", it.file, "Usun")
+            PAL.toTrash(it.file)
         end
     end
 end
@@ -3934,6 +3982,7 @@ function wm.setup(ctx)
     kernel, ui, ROOT, rootShell = ctx.kernel, ctx.ui, ctx.root, ctx.shell
     users, registry = ctx.users, ctx.registry
     wallpaperLib = ctx.wallpaper
+    PAL.trash = dofile(fs.combine(ROOT, "lib/trash.lua"))
     native = ctx.term
     realNative = term.native()
     W, H = native.getSize()

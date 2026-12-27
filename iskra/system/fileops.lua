@@ -5,7 +5,8 @@
     newfile <folder>  - nowy plik (nazwa z rozszerzeniem, szybki wybor typu)
     newdir <folder>   - nowy folder
     rename <plik>     - zmiana nazwy
-    delete <plik>     - usuniecie (z potwierdzeniem)
+    delete <plik>     - usuniecie na zawsze (z potwierdzeniem)
+    emptytrash        - oproznienie kosza (lib/trash.lua, z potwierdzeniem)
 
   Program dziala z uprawnieniami zalogowanego uzytkownika, wiec obowiazuja
   go zwykle prawa dostepu do plikow. Bez trybu graficznego - wersja
@@ -141,6 +142,24 @@ local function delete()
     }
 end
 
+local function emptyTrash()
+    local trash = dofile(fs.combine(iskra.root, "lib/trash.lua"))
+    local home = gui.home()
+    local n = trash.count(home)
+    A:page {
+        icon = "trash", tone = "danger",
+        title = "Opróżnić kosz?",
+        text = n == 0 and "Kosz jest pusty." or ("Wszystkie elementy w koszu (" .. n .. ") zostaną usunięte na zawsze."
+            .. " Tej operacji nie można cofnąć."),
+        buttons = n == 0 and { "OK" } or { "Opróżnij", "Anuluj" }, danger = n > 0,
+        submit = function(i)
+            if i ~= 1 or n == 0 then return nil end
+            trash.empty(home)
+            gui.notify("Kosz jest pusty", "ok")
+        end,
+    }
+end
+
 if action == "newfile" then
     newFile()
 elseif action == "newdir" then
@@ -149,6 +168,8 @@ elseif action == "rename" then
     rename()
 elseif action == "delete" then
     delete()
+elseif action == "emptytrash" then
+    emptyTrash()
 else
     A:page { icon = "xmark", tone = "danger", title = "Operacje na plikach", text = "Nieznana akcja: " .. tostring(action) }
 end

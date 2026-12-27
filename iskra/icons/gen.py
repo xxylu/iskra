@@ -525,6 +525,39 @@ def _fdir(ic):
     ic.fill(inter(front, lambda x, y: 21.0 - y), 0xD8901C)
 
 
+def _trash_can(ic, full):
+    """Kosz na smieci (szary kubel z pokrywa); full - z papierami w srodku."""
+    body = polygon([(5.0, 8.6), (19.0, 8.6), (17.6, 24.2), (6.4, 24.2)])
+    ic.shadow(shift(body, 0.6, 1.2))
+    if full:
+        # zmiete kartki wystajace nad kubel
+        ic.fill(circle(9.0, 7.6, 3.1), vgrad(0xFFFFFF, 0xD8D8D8, 4.5, 10.5))
+        ic.fill(circle(14.6, 7.0, 3.4), vgrad(0xF4F4F4, 0xCFCFCF, 3.6, 10.4))
+        ic.fill(capsule(10.5, 5.4, 13.2, 4.6, 0.5), 0x9A9A9A)
+        ic.fill(capsule(7.6, 8.2, 9.8, 7.2, 0.45), 0xA8A8A8)
+    ic.fill(body, vgrad(0xC9CDD3, 0x8C929B, 8.6, 24.2))
+    # rowki na boku kubla
+    for x in (8.9, 12.0, 15.1):
+        ic.fill(capsule(x, 11.4, x - (x - 12.0) * 0.08, 21.6, 0.55), 0x7A8089)
+    ic.fill(inter(body, lambda x, y: y - 9.6), 0xE6E9ED)
+    # pokrywa z uchwytem (przy pelnym koszu uchylona)
+    lid = rrect(3.6, 6.2, 20.4, 8.6, 1.0) if not full else polygon([(3.4, 9.0), (19.6, 6.4), (20.0, 8.6), (3.8, 11.0)])
+    if not full:
+        ic.fill(rrect(9.4, 3.8, 14.6, 6.6, 1.1), 0x6E747D)
+        ic.fill(rrect(10.6, 4.9, 13.4, 6.6, 0.5), 0xD5D9DE)
+    ic.fill(lid, vgrad(0xB4BAC2, 0x7B818A, 6.2, 11.0))
+
+
+@icon("icons/trash")
+def _ftrash(ic):
+    _trash_can(ic, False)
+
+
+@icon("icons/trash_full")
+def _ftrashfull(ic):
+    _trash_can(ic, True)
+
+
 # ---------------------------------------------------------------- kwantyzacja
 def dist(a, b):
     rm = (a[0] + b[0]) / 2

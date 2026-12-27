@@ -6,7 +6,8 @@
                                z rozszerzeniem, patrz "Otworz za pomoca")
   Prawy przycisk             - menu (otworz za pomoca, uruchom, edytuj,
                                zmien nazwe, kopiuj, usun...)
-  Backspace                  - folder wyzej, Delete - usun
+  Backspace                  - folder wyzej, Delete - do kosza
+  Menu "+" > Kosz            - przywracanie, usuwanie na zawsze, oproznianie
   Operacje bez uprawnien mozna powtorzyc jako root (haslo roota).
   Pliki przeciagniete na ekran komputera trafiaja do biezacego folderu.
 ]]
@@ -78,7 +79,7 @@ local function load(selectName)
             end
         end
     end
-    gui.setTitle("Pliki - /" .. cwd)
+    gui.setTitle(fileacts.inTrash(cwd) and "Pliki - Kosz" or ("Pliki - /" .. cwd))
 end
 
 local function selected() return entries[list.sel] end
@@ -122,7 +123,7 @@ local open, delete = act.open, act.delete
 local function placesMenu(x, y)
     local items = {
         { label = "Nowy plik" }, { label = "Nowy folder" }, "-",
-        { label = "Katalog domowy" }, { label = "Pulpit" }, { label = "Katalog glowny" }, "-",
+        { label = "Katalog domowy" }, { label = "Pulpit" }, { label = "Kosz" }, { label = "Katalog glowny" }, "-",
         { label = (showHidden and "Ukryj" or "Pokaz") .. " ukryte" }, { label = "Odswiez" },
     }
     local c = ui.menu(x, y, items)
@@ -130,13 +131,34 @@ local function placesMenu(x, y)
     elseif c == 2 then act.newFolder()
     elseif c == 4 then cd(home)
     elseif c == 5 then cd(gui.desktop() or home)
-    elseif c == 6 then cd("")
-    elseif c == 8 then showHidden = not showHidden; load()
-    elseif c == 9 then load()
+    elseif c == 6 then cd(fileacts.trashDir())
+    elseif c == 7 then cd("")
+    elseif c == 9 then showHidden = not showHidden; load()
+    elseif c == 10 then load()
+    end
+end
+
+local function trashMenu(e, x, y)
+    local item = e and not e.up and e or nil
+    local items = {
+        { label = "Przywroc", disabled = not (item and item.trash) },
+        { label = "Otworz", disabled = not e },
+        { label = "Usun na zawsze", disabled = not item },
+        "-",
+        { label = "Oproznij kosz" },
+        { label = "Odswiez" },
+    }
+    local c = ui.menu(x, y, items)
+    if c == 1 then act.restore(item)
+    elseif c == 2 then open(e)
+    elseif c == 3 then delete(item)
+    elseif c == 5 then act.emptyTrash()
+    elseif c == 6 then load()
     end
 end
 
 local function contextMenu(e, x, y)
+    if fileacts.inTrash(cwd) then return trashMenu(e, x, y) end
     local isFile = e and not e.dir
     local fixed = fileacts.fixed(e)
     local items = {
@@ -148,7 +170,7 @@ local function contextMenu(e, x, y)
         "-",
         { label = "Zmien nazwe", disabled = fixed },
         { label = "Kopiuj", disabled = not e or e.up },
-        { label = "Usun", disabled = fixed },
+        { label = "Do kosza", disabled = fixed },
         "-",
         { label = "Nowy plik" },
         { label = "Nowy folder" },

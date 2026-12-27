@@ -9,8 +9,10 @@
 
   Podwojne klikniecie / Enter - otworz (folder; plik - aplikacja skojarzona
   z rozszerzeniem). Prawy przycisk - menu (otworz za pomoca, uruchom,
-  edytuj, ustaw jako tapete, zmien nazwe, kopiuj, usun...).
-  Backspace - folder wyzej, Delete - usun, F2 - zmien nazwe.
+  edytuj, ustaw jako tapete, zmien nazwe, kopiuj, do kosza...).
+  Backspace - folder wyzej, Delete - do kosza (Shift+Delete - na zawsze),
+  F2 - zmien nazwe. Kosz (miejsce w pasku bocznym): przywracanie,
+  usuwanie na zawsze i oproznianie (lib/trash.lua przez lib/fileacts.lua).
   Operacje bez uprawnien mozna powtorzyc jako root (haslo roota).
   Pliki przeciagniete na ekran komputera trafiaja do biezacego folderu.
   Bez trybu graficznego - wersja tekstowa z tui.lua.
@@ -58,6 +60,7 @@ end
 local function folderName(path)
     path = fs.combine(path, "")
     if path == "" then return "Komputer" end
+    if fileacts.inTrash(path) then return "Kosz" end
     if path == home then return "Dom" end
     return fs.getName(path)
 end
@@ -74,7 +77,7 @@ local function load(selectName)
             if e.name == keep then sel = i end
         end
     end
-    gui.setTitle("Pliki - /" .. cwd)
+    gui.setTitle(fileacts.inTrash(cwd) and "Pliki - Kosz" or ("Pliki - /" .. cwd))
 end
 
 local function selected() return sel and entries[sel] or nil end
@@ -118,6 +121,7 @@ local function places()
     }
     local desk = gui.desktop and gui.desktop()
     if desk and fs.isDir(desk) then list[#list + 1] = { label = "Pulpit", path = fs.combine(desk, ""), sym = "monitor" } end
+    list[#list + 1] = { label = "Kosz", path = fileacts.trashDir(), sym = "trash" }
     list[#list + 1] = { label = "Komputer", path = "", sym = "drive" }
     local drives = {}
     local ok, names = pcall(fs.list, "")
@@ -156,6 +160,20 @@ local function contextMenu(e, x, y)
         items[#items + 1] = { label = label, disabled = disabled, hint = hint }
         acts[#items] = fn
     end
+    if fileacts.inTrash(cwd) then
+        if e then
+            add("Przywróć", function() act.restore(e) end)
+            add("Otwórz", function() open(e) end, false, "Enter")
+            items[#items + 1] = "-"
+            add("Usuń na zawsze...", function() delete(e) end, false, "Delete")
+            items[#items + 1] = "-"
+        end
+        add("Opróżnij kosz...", act.emptyTrash, #entries == 0)
+        add("Odśwież", function() load() end)
+        local c = A:menu(x, y, items)
+        if c and acts[c] then acts[c]() end
+        return
+    end
     if e then
         add("Otwórz", function() open(e) end, false, "Enter")
         add("Otwórz za pomocą...", function() act.openWith(e) end, not isFile)
@@ -165,7 +183,8 @@ local function contextMenu(e, x, y)
         items[#items + 1] = "-"
         add("Zmień nazwę...", function() rename(e) end, fixed, "F2")
         add("Kopiuj...", function() act.copy(e) end)
-        add("Usuń", function() delete(e) end, fixed, "Delete")
+        add("Przenieś do kosza", function() delete(e) end, fixed, "Delete")
+        add("Usuń na zawsze...", function() delete(e, true) end, fixed)
         items[#items + 1] = "-"
     end
     add("Nowy plik...", act.newFile)
@@ -194,8 +213,14 @@ local function drawToolbar(wide)
     local rx = W - 6
     rx = rx - 18
     A:tool("more", rx, 4, "more", nil, { w = 18 })
-    rx = rx - 18 - 2
-    A:tool("plus", rx, 4, "plus", nil, { w = 18, disabled = fs.isReadOnly(cwd) })
+    if fileacts.inTrash(cwd) then
+        local ew = A:toolWidth(nil, "Opróżnij")
+        rx = rx - ew - 2
+        A:tool("empty", rx, 4, nil, "Opróżnij", { disabled = #entries == 0 })
+    else
+        rx = rx - 18 - 2
+        A:tool("plus", rx, 4, "plus", nil, { w = 18, disabled = fs.isReadOnly(cwd) })
+    end
     rx = rx - 8 - 18
     A:tool("view:icons", rx, 4, "grid", nil, { w = 18, on = viewMode == "icons" })
     rx = rx - 18
@@ -244,8 +269,9 @@ local function drawList(x0, y0, w, h)
     local sx = x0 + 26 + nameW + 8
     A:text(sx + sizeW - A:width("Rozmiar"), y0 + 4, "Rozmiar", TH.head)
     S:fill(sx - 4, y0 + 3, 1, HDR - 6, TH.sep)
+    local trashView = fileacts.inTrash(cwd)
     if showKind then
-        A:text(sx + sizeW + 8, y0 + 4, "Rodzaj", TH.head)
+        A:text(sx + sizeW + 8, y0 + 4, trashView and "Usunięto z" or "Rodzaj", TH.head)
         S:fill(sx + sizeW + 4, y0 + 3, 1, HDR - 6, TH.sep)
     end
     local ly, lh = y0 + HDR, h - HDR
@@ -267,11 +293,14 @@ local function drawList(x0, y0, w, h)
             A:text(x0 + 26, ry + 4, A:fit(e.name, nameW), fg)
             local size = e.dir and (e.drive and (e.rom and "ROM" or "dysk") or "--") or papp.size(e.size)
             A:text(sx + sizeW - A:width(size), ry + 4, size, sub)
-            if showKind then A:text(sx + sizeW + 8, ry + 4, A:fit(kindLabel(e), kindW), sub) end
+            if showKind then
+                local kind = trashView and (e.from and ("/" .. fs.combine(e.from, "")) or "?") or kindLabel(e)
+                A:text(sx + sizeW + 8, ry + 4, A:fit(kind, kindW), sub)
+            end
             A.hb:add("item", x0, max(ry, ly), w - 6, ROW, i, "item:" .. i)
         end
     end
-    if #entries == 0 then A:center(x0, w, ly + 12, "Folder jest pusty", TH.sub) end
+    if #entries == 0 then A:center(x0, w, ly + 12, trashView and "Kosz jest pusty" or "Folder jest pusty", TH.sub) end
     S:unclip(old)
     A:scrollbar("scroll", x0 + w - 5, ly, lh, contentH, lh, scroll)
 end
@@ -310,7 +339,9 @@ local function drawIcons(x0, y0, w, h)
             A.hb:add("item", cx, max(cy - 2, y0), GRID_W, GRID_H, i, "item:" .. i)
         end
     end
-    if #entries == 0 then A:center(x0, w, y0 + 12, "Folder jest pusty", TH.sub) end
+    if #entries == 0 then
+        A:center(x0, w, y0 + 12, fileacts.inTrash(cwd) and "Kosz jest pusty" or "Folder jest pusty", TH.sub)
+    end
     S:unclip(old)
     A:scrollbar("scroll", x0 + w - 5, y0, h, contentH, h, scroll)
 end
@@ -322,7 +353,9 @@ local function drawStatus(x0, w)
     S:fill(x0, H - STH, w, 1, TH.sideLine)
     local e = selected()
     local right
-    if fs.getDrive(cwd) == "rom" then
+    if fileacts.inTrash(cwd) then
+        right = e and e.from and ("z /" .. fs.combine(e.from, "")) or "Kosz"
+    elseif fs.getDrive(cwd) == "rom" then
         right = "tylko do odczytu"
     elseif fs.isReadOnly(cwd) then
         right = "brak zapisu"
@@ -375,6 +408,7 @@ local function ensureVisible()
 end
 
 local drag = nil
+local shift = false   -- Shift trzymany (Shift+Delete - usun na zawsze)
 load()
 A:run(function(ev)
     local name = ev[1]
@@ -389,6 +423,8 @@ A:run(function(ev)
         elseif id == "view:list" or id == "view:icons" then
             viewMode = id:sub(6)
             ensureVisible()
+        elseif id == "empty" then
+            act.emptyTrash()
         elseif id == "plus" then
             local c = A:menu(z.x, z.y + z.h + 2, { { label = "Nowy plik..." }, { label = "Nowy folder..." } })
             if c == 1 then act.newFile() elseif c == 2 then act.newFolder() end
@@ -435,9 +471,12 @@ A:run(function(ev)
     elseif name == "mouse_scroll" then
         scroll = max(0, scroll + ev[2] * (viewMode == "icons" and GRID_H or ROW * 2))
         return true
+    elseif name == "key_up" then
+        if ev[2] == keys.leftShift or ev[2] == keys.rightShift then shift = false end
     elseif name == "key" then
         local k = ev[2]
         local n = #entries
+        if k == keys.leftShift or k == keys.rightShift then shift = true end
         local step = perRow()
         if k == keys.up or k == keys.down or (viewMode == "icons" and (k == keys.left or k == keys.right)) then
             local d = (k == keys.up and -step) or (k == keys.down and step) or (k == keys.left and -1) or 1
@@ -454,7 +493,10 @@ A:run(function(ev)
         elseif k == keys.backspace then
             goUp()
         elseif k == keys.delete then
-            delete(selected())
+            -- puszczenie Shift w oknie potwierdzenia nie dociera do petli
+            local forever = shift
+            shift = false
+            delete(selected(), forever)
         elseif k == keys.f2 then
             rename(selected())
         elseif k == keys.f5 then
@@ -466,7 +508,9 @@ A:run(function(ev)
     elseif name == "file_transfer" then
         act.import(ev[2])
         return true
-    elseif name == "iskra_focus" and ev[2] then
+    elseif name == "iskra_focus" then
+        shift = false
+        if not ev[2] then return nil end
         load()   -- pliki mogly sie zmienic
         return true
     end

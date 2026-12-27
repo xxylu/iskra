@@ -6,7 +6,8 @@
     newfile <folder>  - nowy plik z wybranym rozszerzeniem
     newdir <folder>   - nowy folder
     rename <plik>     - zmiana nazwy
-    delete <plik>     - usuniecie (z potwierdzeniem)
+    delete <plik>     - usuniecie na zawsze (z potwierdzeniem)
+    emptytrash        - oproznienie kosza (z potwierdzeniem)
 
   Program dziala z uprawnieniami zalogowanego uzytkownika, wiec obowiazuja
   go zwykle prawa dostepu do plikow.
@@ -183,6 +184,18 @@ elseif action == "delete" then
         or ("plik " .. fs.getName(target))
     if ui.confirm("Usun", "Na pewno usunac " .. what .. "?", "Usun", "Anuluj", EMB) then
         try("Usun", fs.delete, target)
+    end
+elseif action == "emptytrash" then
+    gui.setTitle("Kosz")
+    background()
+    local trash = dofile(fs.combine(iskra.root, "lib/trash.lua"))
+    local n = trash.count(gui.home())
+    if n == 0 then
+        ui.alert("Kosz", "Kosz jest pusty.", EMB)
+    elseif ui.confirm("Kosz", "Wszystkie elementy w koszu (" .. n
+        .. ") zostana usuniete na zawsze.", "Oproznij", "Anuluj", EMB) then
+        trash.empty(gui.home())
+        gui.notify("Kosz jest pusty", "ok")
     end
 else
     ui.alert("Operacje na plikach", "Nieznana akcja: " .. tostring(action), EMB)

@@ -231,6 +231,17 @@ local FILE_ICONS = {
         { "    ", "0000", "8888" },
         { "    ", "0000", "8888" },
     },
+    -- kosz na pulpicie: pusty i pelny (biale kartki nad kublem)
+    trash = normalize {
+        { "\143\143\143\143", "8888", "...." },
+        { "\149\149\149\149", "8888", "7777" },
+        { "\149\149\149\149", "8888", "7777" },
+    },
+    trash_full = normalize {
+        { "\159\143\143\144", "0000", "...." },
+        { "\149\149\149\149", "8888", "7777" },
+        { "\149\149\149\149", "8888", "7777" },
+    },
 }
 local KIND = {
     lua = "lua", [""] = "program",
@@ -248,14 +259,20 @@ function registry.fileIcon(name, isDir)
     return FILE_ICONS[registry.fileKind(name, isDir)]
 end
 
--- Ikony pikselowe typow plikow: /iskra/icons/<rodzaj>.ipx (wczytane raz).
+-- Ikona tekstowa rodzaju ("dir", "lua", ..., "trash", "trash_full").
+function registry.kindIcon(kind) return FILE_ICONS[kind] end
+
+-- Ikony pikselowe rodzajow plikow: /iskra/icons/<rodzaj>.ipx (wczytane raz).
 local filePixel = {}
-function registry.filePixelIcon(name, isDir)
-    local kind = registry.fileKind(name, isDir)
+function registry.kindPixelIcon(kind)
     if filePixel[kind] == nil then
         filePixel[kind] = registry.loadPixelIcon(fs.combine(ICON_DIR, kind .. ".ipx")) or false
     end
     return filePixel[kind] or nil
+end
+
+function registry.filePixelIcon(name, isDir)
+    return registry.kindPixelIcon(registry.fileKind(name, isDir))
 end
 
 --[[ Wykonuje fn z limitem instrukcji (opisy aplikacji uzytkownikow czyta
