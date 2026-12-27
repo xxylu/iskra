@@ -1,5 +1,7 @@
 {
-  desktop = {},
+  desktop = {
+    about = true,
+  },
   assoc = {},
   clock = "game",
   pos = {
