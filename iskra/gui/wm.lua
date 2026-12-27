@@ -92,6 +92,13 @@ function PAL.pads(win)
     return 3, 6
 end
 
+-- Wiersz pod oknem z dolna ramka: w pikselach jest w nim tez dol tresci
+-- okna (padB), wiec okno nie moze nim wchodzic pod pasek zadan.
+function PAL.foot(win)
+    if not PX or (win and (win.maximized or win.overlay)) then return 0 end
+    return 1
+end
+
 -- Prostokat x1..x2, y1..y2 przykryty przez v (false = system, okno = tresc okna).
 local function cover(x1, y1, x2, y2, v)
     for y = math.max(1, y1), math.min(H, y2) do
@@ -645,7 +652,8 @@ function wm.open(spec)
         x, y, w, h = 1, 0, W, H + 1
     else
         w = clamp(spec.w or 34, 14, W)
-        h = clamp(spec.h or 12, 3, H - bar.h)
+        local foot = PAL.foot()
+        h = clamp(spec.h or 12, 3, H - bar.h - foot)
         x, y = spec.x, spec.y
         if not x then
             x = 3 + (cascade % 7) * 3
@@ -653,7 +661,7 @@ function wm.open(spec)
             cascade = cascade + 1
         end
         x = clamp(x, 1, W - w + 1)
-        y = clamp(y, 1, H - bar.h - h + 1)
+        y = clamp(y, 1, H - bar.h - h + 1 - foot)
     end
 
     -- Bufor poza ekranem (rodzic-atrapa). Jest juz pusty (czarne tlo) - nie
@@ -3352,13 +3360,14 @@ local function onDrag(button, x, y, px, py)
         else
             local nx, nw, nh = win.x, win.w, win.h
             if drag.right then nw = math.min(x, W) - win.x end
-            if drag.bottom then nh = math.min(y, H - bar.h + 1) - win.y end
+            local lowest = H - bar.h + 1 - PAL.foot(win)
+            if drag.bottom then nh = math.min(y, lowest) - win.y end
             if drag.left then
                 local right = win.x + win.w - 1
                 nx = clamp(x + 1, 1, right - win.minW + 1)
                 nw = right - nx + 1
             end
-            nh = math.min(nh, H - bar.h + 1 - win.y)
+            nh = math.min(nh, lowest - win.y)
             if nx ~= win.x or nw ~= win.w or nh ~= win.h then setBounds(win, nx, win.y, nw, nh) end
         end
         return
@@ -3506,7 +3515,7 @@ local function onScreenResize()
                 setBounds(win, 1, 1, W, H - bar.h)
             else
                 setBounds(win, clamp(win.x, 5 - win.w, W - 4), clamp(win.y, 1, H - bar.h),
-                    math.min(win.w, W), math.min(win.h, H - bar.h))
+                    math.min(win.w, W), math.min(win.h, H - bar.h - PAL.foot(win)))
             end
         end
         layoutIcons(S)
