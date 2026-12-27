@@ -1,0 +1,12 @@
+# Iskra OS - repozytorium zawiera tylko pliki systemu.
+# Dane użytkowników i tego komputera zostają na dysku, ale nie w repozytorium:
+/home/
+/root/
+/tmp/
+/iskra/etc/
+/.settings
+/.iskra-instalator/
+
+# pliki systemu macOS i środowisk programistycznych
+.DS_Store
+.idea/
