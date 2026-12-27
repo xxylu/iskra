@@ -1,191 +1,168 @@
 --[[
-  Iskra OS - male okienka operacji na plikach (uzywane przez pulpit)
+  Iskra OS - male okienka operacji na plikach (uzywane przez pulpit),
+  wersja graficzna.
   Uzycie: fileops <akcja> <sciezka>
-    newfile <folder>  - nowy plik z wybranym rozszerzeniem
+    newfile <folder>  - nowy plik (nazwa z rozszerzeniem, szybki wybor typu)
     newdir <folder>   - nowy folder
     rename <plik>     - zmiana nazwy
     delete <plik>     - usuniecie (z potwierdzeniem)
 
   Program dziala z uprawnieniami zalogowanego uzytkownika, wiec obowiazuja
-  go zwykle prawa dostepu do plikow.
+  go zwykle prawa dostepu do plikow. Bez trybu graficznego - wersja
+  tekstowa z system/fileops_tui.lua.
 ]]
 
-local action, target = ...
-local th = ui.theme
-target = fs.combine(target or "", "")
+local ENV = _ENV or getfenv(1)
+local args = { ... }
+local papp = assert(loadfile(fs.combine(iskra.root, "lib/papp.lua"), nil, ENV))()
+if not papp.available() then
+    return papp.fallback(fs.combine(iskra.root, "system/fileops_tui.lua"), ENV, table.unpack(args))
+end
 
--- Czy nazwa pliku jest poprawna (bez ukosnikow i znakow specjalnych)?
-local function checkName(name)
-    if name == nil or name:match("^%s*$") then return false, "Nazwa nie moze byc pusta" end
+local action, target = args[1], fs.combine(args[2] or "", "")
+local A = papp.new()
+
+local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- Blad nazwy pliku albo nil.
+local function badName(name)
+    if name == "" then return "Nazwa nie może być pusta." end
     if name == "." or name == ".." or name:find("[/\\:%*%?\"<>|]") then
-        return false, "Nazwa nie moze zawierac znakow / \\ : * ? \" < > |"
+        return "Nazwa nie może zawierać znaków / \\ : * ? \" < > |"
     end
-    if #name > 60 then return false, "Nazwa jest za dluga" end
-    return true
+    if #name > 60 then return "Nazwa jest za długa." end
 end
 
-local function short(err)
-    return (tostring(err):gsub("^.-:%d+: ", ""))
+local function short(err) return (tostring(err):gsub("^.-:%d+: ", "")) end
+
+-- Nazwa folderu do tekstu ("Pulpit", "/" dla korzenia).
+local function place(path)
+    if path == "" then return "/" end
+    return fs.getName(path)
 end
 
-local function background()
-    local w, h = term.getSize()
-    ui.fill(1, 1, w, h, th.bg)
+-- Pozycja kursora przed rozszerzeniem ("notatki|.txt").
+local function beforeExt(name)
+    local base = name:match("^(.+)%.[%w_]+$")
+    return base and #base or #name
 end
 
 -- ---------------------------------------------------------------------
--- Nowy plik: nazwa + rozszerzenie (z szybkim wyborem)
+-- Nowy plik: nazwa z rozszerzeniem; chipy zmieniaja rozszerzenie
 -- ---------------------------------------------------------------------
 local EXTS = { "txt", "lua", "nfp", "md" }
 
+local function splitExt(name)
+    local base, ext = name:match("^(.+)%.([%w_]+)$")
+    if base then return base, ext:lower() end
+    return name, ""
+end
+
 local function newFile()
-    gui.setTitle("Nowy plik")
-    local hb = ui.hitbox()
-    local form = ui.form {
-        x = 2, y = 2, labelW = 7, gap = 2,
-        fields = { { id = "name", label = "Nazwa", default = "nowy plik" }, { id = "ext", label = "Rozsz.", default = "txt" } },
+    local chips = {}
+    for _, e in ipairs(EXTS) do chips[#chips + 1] = { id = e, label = "." .. e } end
+    chips[#chips + 1] = { id = "", label = "bez rozszerzenia" }
+    local start = "nowy plik.txt"
+    A:page {
+        icon = "newfile", title = "Nowy plik",
+        text = "W folderze " .. place(target),
+        input = { text = start, pos = beforeExt(start) },
+        chips = chips,
+        chipOn = function(id, field)
+            local _, ext = splitExt(trim(field.text))
+            return ext == id
+        end,
+        onChip = function(id, field)
+            local base = splitExt(trim(field.text))
+            field:set(id ~= "" and (base .. "." .. id) or base)
+            field.pos = #base
+        end,
+        buttons = { "Utwórz", "Anuluj" },
+        submit = function(i, text)
+            if i ~= 1 then return nil end
+            local name = trim(text)
+            local e = badName(name)
+            if e then return e end
+            local path = fs.combine(target, name)
+            if fs.exists(path) then return "Element " .. name .. " już istnieje." end
+            local h, herr = fs.open(path, "w")
+            if not h then return short(herr or "Nie można utworzyć pliku.") end
+            h.close()
+            gui.notify("Utworzono plik " .. name, "ok")
+        end,
     }
-    local message
-    local function draw()
-        local w, h = term.getSize()
-        hb:clear()
-        background()
-        form:layout(2, 2, w - 2)
-        local x = 9
-        ui.write(2, 6, "Typ:", th.mutedText, th.bg)
-        local cur = form.fields[2].tf and "" or form.fields[2].value
-        for _, e in ipairs(EXTS) do
-            if x + #e + 2 > w then break end
-            x = x + ui.button(hb, "ext:" .. e, x - 2, 6, "." .. e, cur == e and "primary" or "normal") + 1
-        end
-        if x + 6 <= w then ui.button(hb, "ext:", x - 2, 6, "brak", cur == "" and "primary" or "normal") end
-        if message then ui.write(2, h - 1, ui.trunc(message, w - 20), th.error, th.bg) end
-        local bx = w - 18
-        bx = bx + ui.button(hb, "ok", bx, h - 1, "Utworz", "primary") + 1
-        ui.button(hb, "cancel", bx, h - 1, "Anuluj")
-        form:draw()
-    end
-    local function create()
-        local v = form:values()
-        local name = v.name:gsub("^%s+", ""):gsub("%s+$", "")
-        local ext = v.ext:gsub("^%.", ""):gsub("%s", "")
-        local ok, err = checkName(name)
-        if ok and ext ~= "" and not ext:match("^[%w_]+$") then
-            ok, err = false, "Rozszerzenie: tylko litery i cyfry"
-        end
-        if not ok then
-            message = err
-            form:focus(1)
-            return false
-        end
-        local full = ext ~= "" and (name .. "." .. ext) or name
-        local path = fs.combine(target, full)
-        if fs.exists(path) then
-            message = "Plik " .. full .. " juz istnieje"
-            form:focus(1)
-            return false
-        end
-        local h, herr = fs.open(path, "w")
-        if not h then
-            message = short(herr or "Nie mozna utworzyc pliku")
-            form:focus(1)
-            return false
-        end
-        h.close()
-        gui.notify("Utworzono plik " .. full, "ok")
-        return true
-    end
-    draw()
-    while true do
-        local ev = table.pack(os.pullEvent())
-        local name = ev[1]
-        if name == "mouse_click" then
-            local id = hb:test(ev[3], ev[4])
-            if id == "ok" then
-                if create() then return end
-                draw()
-            elseif id == "cancel" then
-                return
-            elseif id and id:sub(1, 4) == "ext:" then
-                form:set("ext", id:sub(5))
-                draw()
-            elseif form:event(table.unpack(ev, 1, ev.n)) == "focus" then
-                draw()
-            end
-        elseif name == "key" or name == "char" or name == "paste" or name == "key_up" then
-            if form:event(table.unpack(ev, 1, ev.n)) == "submit" then
-                if create() then return end
-                draw()
-            end
-        elseif name == "term_resize" or name == "iskra_theme" then
-            draw()
-        end
-    end
 end
 
 -- ---------------------------------------------------------------------
--- Pozostale akcje (zwykle dialogi na cale okno - ramke i tytul ma okno)
+-- Nowy folder, zmiana nazwy, usuniecie
 -- ---------------------------------------------------------------------
-local EMB = { embedded = true }
--- ---------------------------------------------------------------------
-local function ask(title, text, default)
-    while true do
-        background()
-        local name = ui.prompt(title, text, default, EMB)
-        if not name then return nil end
-        name = name:gsub("^%s+", ""):gsub("%s+$", "")
-        local ok, err = checkName(name)
-        if ok then return name end
-        background()
-        ui.alert(title, err, EMB)
-        default = name
-    end
+local function newDir()
+    A:page {
+        icon = "newdir", title = "Nowy folder",
+        text = "W folderze " .. place(target),
+        input = { text = "nowy folder" },
+        buttons = { "Utwórz", "Anuluj" },
+        submit = function(i, text)
+            if i ~= 1 then return nil end
+            local name = trim(text)
+            local e = badName(name)
+            if e then return e end
+            local path = fs.combine(target, name)
+            if fs.exists(path) then return "Element " .. name .. " już istnieje." end
+            local ok, err = pcall(fs.makeDir, path)
+            if not ok then return short(err) end
+            gui.notify("Utworzono folder " .. name, "ok")
+        end,
+    }
 end
 
-local function try(title, fn, ...)
-    local ok, err = pcall(fn, ...)
-    if not ok then
-        background()
-        ui.alert(title, short(err), EMB)
-    end
-    return ok
+local function rename()
+    local old = fs.getName(target)
+    A:page {
+        icon = "pencil", title = "Zmień nazwę",
+        text = (fs.isDir(target) and "Folder" or "Plik") .. " w folderze " .. place(fs.getDir(target)),
+        input = { text = old, pos = fs.isDir(target) and #old or beforeExt(old) },
+        buttons = { "Zmień", "Anuluj" },
+        submit = function(i, text)
+            if i ~= 1 then return nil end
+            local name = trim(text)
+            if name == old then return nil end
+            local e = badName(name)
+            if e then return e end
+            local dest = fs.combine(fs.getDir(target), name)
+            -- sama zmiana wielkosci liter ("a.txt" -> "A.txt") to ten sam plik
+            if fs.exists(dest) and name:lower() ~= old:lower() then return "Element " .. name .. " już istnieje." end
+            local ok, err = pcall(fs.move, target, dest)
+            if not ok then return short(err) end
+        end,
+    }
+end
+
+local function delete()
+    local name = fs.getName(target)
+    local dir = fs.isDir(target)
+    A:page {
+        icon = "trash", tone = "danger",
+        title = "Usunąć " .. name .. "?",
+        text = (dir and "Folder zostanie usunięty razem z zawartością. " or "")
+            .. "Tej operacji nie można cofnąć.",
+        buttons = { "Usuń", "Anuluj" }, danger = true,
+        submit = function(i)
+            if i ~= 1 then return nil end
+            local ok, err = pcall(fs.delete, target)
+            if not ok then return short(err) end
+        end,
+    }
 end
 
 if action == "newfile" then
     newFile()
 elseif action == "newdir" then
-    gui.setTitle("Nowy folder")
-    local name = ask("Nowy folder", "Nazwa folderu:", "nowy folder")
-    if name then
-        local path = fs.combine(target, name)
-        if fs.exists(path) then
-            background()
-            ui.alert("Nowy folder", "Taki element juz istnieje.", EMB)
-        elseif try("Nowy folder", fs.makeDir, path) then
-            gui.notify("Utworzono folder " .. name, "ok")
-        end
-    end
+    newDir()
 elseif action == "rename" then
-    gui.setTitle("Zmien nazwe")
-    local old = fs.getName(target)
-    local name = ask("Zmien nazwe", "Nowa nazwa dla " .. old .. ":", old)
-    if name and name ~= old then
-        local dest = fs.combine(fs.getDir(target), name)
-        if fs.exists(dest) then
-            background()
-            ui.alert("Zmien nazwe", "Element " .. name .. " juz istnieje.", EMB)
-        else
-            try("Zmien nazwe", fs.move, target, dest)
-        end
-    end
+    rename()
 elseif action == "delete" then
-    gui.setTitle("Usun")
-    background()
-    local what = fs.isDir(target) and ("folder " .. fs.getName(target) .. " z cala zawartoscia")
-        or ("plik " .. fs.getName(target))
-    if ui.confirm("Usun", "Na pewno usunac " .. what .. "?", "Usun", "Anuluj", EMB) then
-        try("Usun", fs.delete, target)
-    end
+    delete()
 else
-    ui.alert("Operacje na plikach", "Nieznana akcja: " .. tostring(action), EMB)
+    A:page { icon = "xmark", tone = "danger", title = "Operacje na plikach", text = "Nieznana akcja: " .. tostring(action) }
 end

@@ -405,6 +405,164 @@ function App:double(key)
 end
 
 -- ---------------------------------------------------------------------
+-- Okno-dialog (okna systemowe: haslo roota, nowy folder, usuwanie ...)
+-- ---------------------------------------------------------------------
+papp.ESC = keys.escape or 1   -- Esc (w CraftOS-PC kod 1, jak w LWJGL)
+
+-- Symbol z pui.SYMBOLS powiekszony 2x (na kafelek ikony).
+function App:bigSymbol(name, x, y, c)
+    local s = pui.SYMBOLS[name]
+    if not s then return end
+    local pts = s.pts
+    for i = 1, #pts, 2 do self.S:fill(x + pts[i] * 2, y + pts[i + 1] * 2, 2, 2, c) end
+end
+
+-- Kafelek ikony (28x28): symbol na kolorowym tle (tone - klucz koloru TH).
+function App:iconTile(x, y, sym, tone, bg)
+    local S, TH, pal = self.S, self.TH, self.pal
+    S:rrect(x, y, 28, 28, 7, TH[tone or "accent"] or TH.accent, pal, bg or TH.page)
+    local s = pui.SYMBOLS[sym]
+    if s then self:bigSymbol(sym, x + floor((28 - s.w * 2) / 2), y + floor((28 - s.h * 2) / 2), TH.accentText) end
+end
+
+--[[ Cale okno jest dialogiem (tytul i ramke ma juz okno). Po lewej kafelek
+     z ikona, po prawej tytul, tekst, pole i przyciski na dole. spec:
+       icon, tone ("accent" | "danger" | "warn") - kafelek ikony
+       title, text
+       input = { text, mask, placeholder, pos } - pole tekstowe (pos - kursor)
+       chips = { { id =, label = } ... } - szybki wybor pod polem;
+         chipOn(id, field) -> zaznaczony?, onChip(id, field)
+       buttons = { "OK", "Anuluj" } (pierwszy - domyslny), danger
+       submit(i, text, field) - wywolywane po wybraniu przycisku; zwraca
+         komunikat bledu (okno zostaje, komunikat zamiast tekstu) albo nil
+     Enter - pierwszy przycisk, Esc - ostatni. Zwraca numer przycisku
+     (nil - okno zamknieto) i tekst pola. ]]
+function App:page(spec)
+    local buttons = spec.buttons or { "OK" }
+    local field = spec.input and pui.field {
+        text = spec.input.text, mask = spec.input.mask, placeholder = spec.input.placeholder,
+    } or nil
+    if field and spec.input.pos then field.pos = spec.input.pos end
+    local err = nil
+    local blink, blinkTimer = true, nil
+    local result, resultText = nil, nil
+    local PAD = 14
+
+    local function resetBlink()
+        if not field then return end
+        blink = true
+        if blinkTimer then os.cancelTimer(blinkTimer) end
+        blinkTimer = os.startTimer(0.5)
+    end
+
+    function self:draw()
+        local S, TH, W, H = self.S, self.TH, self.W, self.H
+        S:fill(0, 0, W, H, TH.page)
+        self:iconTile(PAD, 12, spec.icon or "info", spec.tone)
+        local tx = PAD + 28 + 12
+        local tw = W - tx - PAD
+        local by = H - 10 - 14
+        local y = 14
+        self:text(tx, y, self:fit(spec.title or "", tw, true), TH.text, true)
+        y = y + 14
+        -- miejsce na tekst: do pola / chipow / przyciskow
+        local below = (field and 22 or 0) + (spec.chips and 20 or 0)
+        local maxLines = max(1, floor((by - 6 - below - y) / 10))
+        local lines = self.F:wrap(err or spec.text or "", tw)
+        for i = 1, min(#lines, maxLines) do
+            local l = lines[i]
+            if i == maxLines and #lines > maxLines then l = self:fit(l .. " ...", tw) end
+            self:text(tx, y, l, err and TH.danger or TH.sub)
+            y = y + 10
+        end
+        y = max(y + 4, by - 6 - below)
+        if field then
+            field:draw(self.kit, S, tx, y, tw, self.focused, blink, TH.page)
+            self.hb:add("field", tx, y, tw, 16)
+            y = y + 22
+        end
+        if spec.chips then
+            local cx = tx
+            for _, c in ipairs(spec.chips) do
+                local cw = self.F:width(c.label) + 12
+                if cx + cw > tx + tw then break end
+                local on = spec.chipOn and spec.chipOn(c.id, field)
+                local key = "chip:" .. c.id
+                local fill = on and TH.accent or (self.hover == key and TH.toolHover or TH.btn)
+                S:rrect(cx, y, cw, 13, 6, fill, self.pal, TH.page)
+                self:text(cx + 6, y + 3, c.label, on and TH.accentText or TH.btnText)
+                self.hb:add("chip", cx, y, cw, 13, c.id, key)
+                cx = cx + cw + 4
+            end
+        end
+        -- przyciski od prawej; pierwszy (domyslny) skrajnie z prawej
+        local bx = W - PAD
+        for i = 1, #buttons do
+            local label = buttons[i]
+            local bw = max(52, self.F:width(label) + 16)
+            bx = bx - bw
+            local style = i == 1 and (spec.danger and "danger" or "primary") or nil
+            self:button("btn", bx, by, label, style, bw, { data = i, key = "btn:" .. i })
+            bx = bx - 6
+        end
+    end
+
+    local function choose(i)
+        local text = field and field.text or nil
+        if spec.submit then
+            local e = spec.submit(i, text, field)
+            if e then
+                err = e
+                resetBlink()
+                return true
+            end
+        end
+        result, resultText = i, text
+        return "quit"
+    end
+
+    resetBlink()
+    self:run(function(ev)
+        local name = ev[1]
+        if name == "timer" and ev[2] == blinkTimer then
+            blink = not blink
+            blinkTimer = os.startTimer(0.5)
+            return true
+        elseif name == "mouse_click" then
+            local z = self.hb:test(ev[3], ev[4])
+            if not z then return nil end
+            if z.id == "btn" then return choose(z.data) end
+            if z.id == "field" and field then
+                field:click(self.F, ev[3])
+                resetBlink()
+            elseif z.id == "chip" and spec.onChip then
+                spec.onChip(z.data, field)
+                resetBlink()
+            end
+            return true
+        elseif name == "key" then
+            local k = ev[2]
+            if k == papp.ESC then
+                if #buttons > 1 then return choose(#buttons) end
+                return "quit"
+            end
+            if k == keys.enter or k == keys.numPadEnter then return choose(1) end
+            if field and field:event("key", k) then
+                resetBlink()
+                return true
+            end
+        elseif (name == "char" or name == "paste") and field then
+            if field:event(name, ev[2]) then
+                resetBlink()
+                return true
+            end
+        end
+    end)
+    if blinkTimer then os.cancelTimer(blinkTimer) end
+    return result, resultText
+end
+
+-- ---------------------------------------------------------------------
 -- Petla zdarzen
 -- ---------------------------------------------------------------------
 --[[ Wspolne zdarzenia. Zwraca: przerysowac?, zdarzenie obsluzone (nie

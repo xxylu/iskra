@@ -806,7 +806,7 @@ end
 function wm.openWith(path, opts)
     opts = opts or {}
     return openSystem("openwith", { path }, {
-        title = "Otworz za pomoca", w = 34, h = 13, center = true,
+        title = "Otworz za pomoca", w = PX and 36 or 34, h = PX and 16 or 13, center = true,
         session = opts.session or session, user = opts.user,
     })
 end
@@ -2933,7 +2933,7 @@ local function sessionMenu(x, y, opts)
             if root then
                 kernel.shutdown("exit")
             else
-                openSystem("sudo", { "exit" }, { title = "Haslo roota", w = 36, h = 10, center = true })
+                openSystem("sudo", { "exit" }, { title = "Haslo roota", w = PX and 38 or 36, h = PX and 12 or 10, center = true })
             end
         end },
     }
@@ -2997,7 +2997,10 @@ end
 
 local function fileDialog(action, path, title)
     -- "Nowy plik" ma wlasny formularz; reszta to jeden dialog na cale okno
-    openSystem("fileops", { action, path }, { title = title, w = 36, h = action == "newfile" and 10 or 8, center = true })
+    -- w pikselach: okno-dialog z ikona (system/fileops.lua), troche wieksze
+    local w, h = 36, action == "newfile" and 10 or 8
+    if PX then w, h = 38, (action == "newfile" and 13) or 11 end
+    openSystem("fileops", { action, path }, { title = title, w = w, h = h, center = true })
 end
 
 local function desktopMenu(x, y)
@@ -3548,7 +3551,8 @@ local function onProcessExit(pid, ok, err, name, trace)
                 wm.notify(win.title .. ": " .. tostring(err), "error", S)
             else -- raport bledu w osobnym oknie (zamiast powiadomienia)
                 openSystem("crash", { win.title, tostring(err), trace or "" }, {
-                    title = "Blad programu", app = "crash", w = 42, h = 13, session = S, user = win.user,
+                    title = "Blad programu", app = "crash", w = 42, h = PX and 15 or 13, center = PX ~= nil,
+                    session = S, user = win.user,
                 })
             end
         end
