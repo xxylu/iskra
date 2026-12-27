@@ -360,21 +360,6 @@ def _taskmgr(ic):
     ic.fill(polyline([(3, 9), (7, 6), (10, 8.5), (14, 3.8), (17, 7), (21, 4.5)], 0.6), 0x7FCC19)
 
 
-@icon("apps/zrzuty")
-def _zrzuty(ic):
-    tile(ic, 0xF4F4F4, 0xC6C6C6, 0x8A8A8A)
-    body = union(rrect(2.8, 7.5, 21.2, 19.5, 2.2), rrect(8, 5, 16, 9, 1.2))
-    ic.fill(shift(body, 0.5, 1.0), 0x6A6A6A, op=0.6)
-    ic.fill(body, vgrad(0x5A5A5A, 0x262626, 5, 19.5))
-    ic.fill(rrect(3.6, 9.3, 20.4, 10.0), 0x6E6E6E)
-    ic.fill(circle(12, 13.6, 5.0), 0x111111)
-    ic.fill(circle(12, 13.6, 4.2), vgrad(0xB4B4B4, 0x5A5A5A, 9.5, 18))
-    ic.fill(circle(12, 13.6, 3.1), vgrad(0x4A7FE0, 0x0F2A66, 10.5, 17))
-    ic.fill(circle(12, 13.6, 1.5), 0x0A1430)
-    ic.fill(circle(10.7, 12.3, 0.9), 0xE6F0FF)
-    ic.fill(circle(18.6, 8.2, 1.15), 0xFF4A4A)
-
-
 @icon("apps/about")
 def _about(ic):
     tile(ic, 0x2B4FA8, 0x0C1A45, 0x060D24)
@@ -395,35 +380,6 @@ def _about(ic):
     ic.fill(star(5.5, 18.2, 1.9, 0.5), 0xBFD2FA)
 
 
-@icon("apps/gfxdemo")
-def _gfx(ic):
-    stops = [(0.0, (0x10, 0x10, 0x50)), (0.25, (0x3A, 0x2A, 0xA8)), (0.5, (0xC2, 0x50, 0x9E)),
-             (0.75, (0xF2, 0xA5, 0x31)), (1.0, (0xFF, 0xF2, 0xB0))]
-
-    def ramp(t):
-        for i in range(len(stops) - 1):
-            if t <= stops[i + 1][0]:
-                a, b = stops[i], stops[i + 1]
-                return mix(a[1], b[1], (t - a[0]) / (b[0] - a[0]))
-        return stops[-1][1]
-
-    def mandel(x, y):
-        cr = -0.75 + (x - 12) * 2.9 / 22
-        ci = (y - 11.6) * 2.9 / 22
-        zr = zi = 0.0
-        for n in range(60):
-            zr, zi = zr * zr - zi * zi + cr, 2 * zr * zi + ci
-            if zr * zr + zi * zi > 16:
-                nu = n + 1 - math.log(math.log(math.sqrt(zr * zr + zi * zi))) / math.log(2)
-                return ramp(min(1.0, (nu / 22) ** 0.7))
-        return (8, 8, 20)
-    ic.shadow(squircle(12, 13.3, 11, 11, 5))
-    ic.fill(TILE, 0x080818)
-    face = squircle(12, 11.55, 11, 10.55, 5)
-    ic.fill(face, mandel)
-    ic.fill(face, 0xFFFFFF, op=0.5, clip=lambda x, y: -shift(face, 0, 1.0)(x, y))
-
-
 @icon("apps/lua")
 def _lua(ic):
     tile(ic, 0x2E5FC8, 0x0F2766, 0x08173F)
@@ -431,17 +387,6 @@ def _lua(ic):
     ic.fill(circle(18.2, 5.6, 2.3), 0xFFFFFF)
     ic.fill(circle(15.6, 7.6, 1.9), vgrad(0x4A80E0, 0x3A70D0, 5, 10))
     ic.text(3, 9, "Lua", 0xFFFFFF, shadow=(0x0F, 0x27, 0x66))
-
-
-@icon("apps/muzyka")
-def _music(ic):
-    tile(ic, 0xFF6B8A, 0xB21E4A, 0x6E0F2C)
-    note = union(
-        ellipse(7.6, 17.3, 2.9, 2.2), ellipse(16.4, 15.3, 2.9, 2.2),
-        rrect(9.4, 6.5, 10.6, 17.3), rrect(18.2, 4.5, 19.4, 15.3),
-        polygon([(9.4, 6.0), (19.4, 3.6), (19.4, 6.6), (9.4, 9.0)]))
-    ic.fill(shift(note, 0.6, 1.0), 0x6E0F2C, op=0.55)
-    ic.fill(note, vgrad(0xFFFFFF, 0xFFD6E0, 3, 20))
 
 
 @icon("apps/paint")
@@ -456,16 +401,6 @@ def _paint(ic):
     ic.fill(capsule(21.0, 2.8, 13.0, 15.0, 0.9), 0x7A4E2A)
     ic.fill(capsule(13.6, 14.0, 12.0, 16.6, 1.15), 0xB8B8B8)
     ic.fill(capsule(12.0, 16.6, 10.8, 18.6, 1.1), 0x8E2A9A)
-
-
-@icon("apps/wiadomosci")
-def _msg(ic):
-    tile(ic, 0x72E06E, 0x23963A, 0x125A22)
-    bubble = union(ellipse(12, 10.8, 8.6, 6.6), polygon([(5.5, 13.5), (9.0, 15.8), (4.0, 19.6)]))
-    ic.fill(shift(bubble, 0.5, 1.0), 0x125A22, op=0.55)
-    ic.fill(bubble, vgrad(0xFFFFFF, 0xE6F4E6, 4, 18))
-    for k in range(3):
-        ic.fill(circle(8.4 + k * 3.6, 10.9, 1.15), 0x5A9A62)
 
 
 @icon("apps/worm")
