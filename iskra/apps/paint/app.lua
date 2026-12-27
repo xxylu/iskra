@@ -1,6 +1,6 @@
--- Paint: rysowanie obrazkow .nfp (program paint z CraftOS)
+-- Paint: rysowanie obrazkow .nfp
 return {
     name = "Paint", order = 11, lockTitle = true,
-    w = 40, h = 18, color = colors.magenta,
+    w = 48, h = 16, color = colors.magenta,
     opens = { "nfp" },
 }

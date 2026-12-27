@@ -59,36 +59,7 @@ for i, v in pairs(ICON_PAL) do pal:define(i, v) end
 -- ---------------------------------------------------------------------
 -- Kolory (jak w macOS / iOS)
 -- ---------------------------------------------------------------------
-local THEMES = {
-    light = {
-        page = 0xF2F2F7, side = 0xE7E7EC, sideLine = 0xD3D3D8, sideHover = 0xDADAE0,
-        card = 0xFFFFFF, cardBorder = 0xE1E1E6, sep = 0xE6E6EB, hover = 0xF0F0F5,
-        text = 0x1C1C1E, sub = 0x8A8A8F, head = 0x6D6D72,
-        accent = 0x0A7AFF, accentText = 0xFFFFFF, sel = 0x0A7AFF, selText = 0xFFFFFF, selSub = 0xCFE4FF,
-        danger = 0xFF3B30, ok = 0x34C759,
-        btn = 0xE5E5EA, btnText = 0x1C1C1E, btnShadow = 0xCDCDD2,
-        on = 0x34C759, off = 0xE2E2E7, knob = 0xFFFFFF,
-        seg = 0xE3E3E8, segSel = 0xFFFFFF, segText = 0x1C1C1E,
-        field = 0xFFFFFF, fieldBorder = 0xC9C9CE,
-        menu = 0xFAFAFC, menuBorder = 0xC6C6CC, menuSel = 0x0A7AFF, menuSelText = 0xFFFFFF,
-        menuText = 0x1C1C1E, menuDisabled = 0xB0B0B5, menuSep = 0xE0E0E5, dialog = 0xFAFAFC,
-        toast = 0x2C2C2E, toastText = 0xF2F2F7, scroll = 0xC2C2C7, bar = 0xECECF1,
-    },
-    dark = {
-        page = 0x1C1C1E, side = 0x252527, sideLine = 0x37373A, sideHover = 0x313134,
-        card = 0x2C2C2E, cardBorder = 0x3A3A3C, sep = 0x3A3A3C, hover = 0x363639,
-        text = 0xF2F2F7, sub = 0x98989F, head = 0x8E8E93,
-        accent = 0x0A84FF, accentText = 0xFFFFFF, sel = 0x0A84FF, selText = 0xFFFFFF, selSub = 0xCFE4FF,
-        danger = 0xFF453A, ok = 0x30D158,
-        btn = 0x3D3D40, btnText = 0xF2F2F7, btnShadow = 0x1F1F21,
-        on = 0x30D158, off = 0x48484B, knob = 0xFFFFFF,
-        seg = 0x3A3A3D, segSel = 0x636367, segText = 0xF2F2F7,
-        field = 0x1C1C1E, fieldBorder = 0x4A4A4D,
-        menu = 0x2E2E31, menuBorder = 0x4A4A4E, menuSel = 0x0A84FF, menuSelText = 0xFFFFFF,
-        menuText = 0xF2F2F7, menuDisabled = 0x6A6A6F, menuSep = 0x434346, dialog = 0x2E2E31,
-        toast = 0xE5E5EA, toastText = 0x1C1C1E, scroll = 0x5A5A5E, bar = 0x1E1E21,
-    },
-}
+local THEMES = pui.THEMES   -- wspolne kolory wszystkich aplikacji
 -- kolory ikon kategorii i awatarow
 local CAT = {
     account = 0xAF52DE, look = 0x0A84FF, wallpaper = 0x32ADE6, desktop = 0x5E5CE6,

@@ -1,0 +1,452 @@
+--[[
+  Iskra OS - szkielet aplikacji graficznej (papp)
+
+  Wspolny poczatek wszystkich aplikacji rysowanych w pikselach (lib/pui.lua),
+  zeby wygladaly i zachowywaly sie tak samo jak Ustawienia:
+
+    local papp = dofile(fs.combine(iskra.root, "lib/papp.lua"))
+    (wczytany przez loadfile w srodowisku aplikacji - widzi gui, kernel, app:
+       local ENV = _ENV or getfenv(1)
+       local papp = assert(loadfile(fs.combine(iskra.root, "lib/papp.lua"), nil, ENV))() )
+    local A = papp.new { colors = { light = {...}, dark = {...} } }
+    function A:draw() ... end          -- rysuje cale okno w A.S
+    A:run(function(ev) ... end)        -- petla zdarzen (true = przerysuj)
+
+  A ma: S (powierzchnia), F (czcionka), hb (strefy klikniec), pal (paleta),
+  TH (kolory motywu - indeksy palety, zmieniane w miejscu po zmianie
+  motywu), kit (kontrolki), ctx (dla okien modalnych kit:menu / kit:dialog),
+  hover (klucz strefy pod kursorem), W, H (rozmiar w pikselach).
+
+  Wspolne zachowanie: zmiana motywu (iskra_theme), zmiana rozmiaru okna,
+  podswietlanie pod kursorem, komunikaty na dole (A:say), haslo roota
+  w oknie dialogowym (A:asRoot), ikony aplikacji i plikow (.ipx).
+]]
+
+local ROOT = (iskra and iskra.root) or "/iskra"
+local pui = dofile(fs.combine(ROOT, "lib/pui.lua"))
+local FONT_DATA = dofile(fs.combine(ROOT, "lib/font.lua"))
+local floor, min, max = math.floor, math.min, math.max
+
+local papp = { pui = pui, FONT = FONT_DATA, ROOT = ROOT }
+
+-- Czy mozna uruchomic wersje graficzna (CraftOS-PC z trybem 256 kolorow).
+function papp.available()
+    return term.setGraphicsMode ~= nil and gui and gui.graphics and gui.graphics() and true or false
+end
+
+--[[ Uruchamia wersje tekstowa aplikacji - dla CC bez trybu graficznego.
+     file - nazwa pliku obok main.lua aplikacji albo pelna sciezka (z "/"),
+     env - srodowisko aplikacji (_ENV / getfenv). ]]
+function papp.fallback(file, env, ...)
+    local path = file
+    if not file:find("/", 1, true) then
+        local dir = (type(app) == "table" and app.dir) or fs.getDir(shell and shell.getRunningProgram() or "")
+        path = fs.combine(dir, file)
+    end
+    local fn, err = loadfile(path, nil, env)
+    if not fn then error(err, 0) end
+    return fn(...)
+end
+
+-- Rodzaj pliku (nazwa ikony w /iskra/icons) - jak w lib/apps.lua.
+local KIND = {
+    lua = "lua", [""] = "program",
+    txt = "text", md = "text", log = "text", cfg = "text", json = "text", conf = "text", csv = "text",
+    nfp = "image", nft = "image", bimg = "image", iwp = "image", png = "image", ipx = "image",
+    cpp = "cpp", cc = "cpp", h = "cpp", c = "c",
+}
+function papp.ext(name)
+    local e = tostring(name):match("^.+%.([%w_]+)$")
+    return e and e:lower() or ""
+end
+function papp.kind(name, isDir)
+    if isDir then return "dir" end
+    return KIND[papp.ext(name)] or "other"
+end
+
+-- Rozmiar w bajtach: "512 B", "12.3 KB", "4.1 MB", "645.9 GB".
+function papp.size(n)
+    n = tonumber(n) or 0
+    if n < 1024 then return floor(n) .. " B" end
+    local units = { "KB", "MB", "GB", "TB" }
+    local u = 0
+    repeat
+        n = n / 1024
+        u = u + 1
+    until n < 1024 or u == #units
+    return (n < 10 and ("%.1f"):format(n) or tostring(floor(n + 0.5))) .. " " .. units[u]
+end
+
+local App = {}
+App.__index = App
+
+--[[ opts:
+     colors   - dodatkowe kolory aplikacji: { light = { klucz = 0xRRGGBB }, dark = {...} }
+     palFirst, palLast - miejsca palety na kolory interfejsu (domyslnie 16-205) ]]
+function papp.new(opts)
+    opts = opts or {}
+    local A = setmetatable({ opts = opts }, App)
+    A.pui, A.FONT, A.ROOT = pui, FONT_DATA, ROOT
+    A.F = pui.font(FONT_DATA)
+    -- terminal okna (nie term.current() z chwili rysowania - program moze
+    -- przekierowac term, np. Terminal dla shella)
+    local out = term.current()
+    A.term = out
+    out.setGraphicsMode(2)
+    A.W, A.H = out.getSize(true)
+    A.S = pui.surface(A.W, A.H, 0)
+    A.hb = pui.hitbox()
+    -- kolory ikon (206-253, jak na pulpicie) i kolory interfejsu
+    A.ICON_PAL = pui.iconPalette(fs.combine(ROOT, "icons/paleta.txt"))
+    for i, v in pairs(A.ICON_PAL) do out.setPaletteColor(i, v) end
+    A.pal = pui.palette(opts.palFirst or 16, opts.palLast or 205, function(i, hex) out.setPaletteColor(i, hex) end)
+    for i, v in pairs(A.ICON_PAL) do A.pal:define(i, v) end
+    A.TH = {}
+    A.focused = true
+    A.icons = {}
+    A.clicks = {}
+    A.ctx = {
+        S = A.S,
+        render = function() A:render() end,
+        present = function() A:present() end,
+        onEvent = function(ev) return A:modalEvent(ev) end,
+    }
+    A:applyTheme()
+    return A
+end
+
+-- ---------------------------------------------------------------------
+-- Motyw
+-- ---------------------------------------------------------------------
+function App:applyTheme()
+    self.themeName = gui.config("theme") == "dark" and "dark" or "light"
+    local pal, TH = self.pal, self.TH
+    pal:reset()
+    for k in pairs(TH) do TH[k] = nil end
+    for k, v in pairs(pui.THEMES[self.themeName]) do TH[k] = pal:color(v) end
+    local extra = self.opts.colors and self.opts.colors[self.themeName]
+    if extra then
+        for k, v in pairs(extra) do TH[k] = pal:color(v) end
+    end
+    self.kit = self.kit or pui.kit(self.F, pal, TH)
+    self.S:invalidate()
+    if self.onTheme then self:onTheme() end
+end
+
+function App:dark() return self.themeName == "dark" end
+
+-- ---------------------------------------------------------------------
+-- Rysowanie
+-- ---------------------------------------------------------------------
+function App:render()
+    local S = self.S
+    self.W, self.H = S.w, S.h
+    self.hb:clear()
+    S:unclip()
+    if self.draw then self:draw() end
+    S:unclip()
+    self:drawToast()
+end
+
+function App:present() self.S:present(self.term) end
+
+function App:refresh()
+    self:render()
+    self:present()
+end
+
+-- Tekst czcionka proporcjonalna (y - gora wielkich liter). Zwraca x za napisem.
+function App:text(x, y, s, c, bold) return self.S:text(self.F, x, y, s, c or self.TH.text, bold) end
+function App:fit(s, w, bold) return self.F:fit(s, w, bold) end
+function App:width(s, bold) return self.F:width(s, bold) end
+
+-- Tekst wysrodkowany w poziomie w (x, w).
+function App:center(x, w, y, s, c, bold)
+    local tw = self.F:width(s, bold)
+    return self:text(x + floor((w - tw) / 2), y, s, c, bold)
+end
+
+-- Pasek narzedzi / stanu: tlo i linia oddzielajaca (bottom - linia u dolu).
+function App:bar(y, h, lineAtTop)
+    local S, TH = self.S, self.TH
+    S:fill(0, y, self.W, h, TH.side)
+    S:fill(0, lineAtTop and y or (y + h - 1), self.W, 1, TH.sideLine)
+end
+
+-- ---------------------------------------------------------------------
+-- Komunikaty (na dole okna, znikaja po kilku sekundach)
+-- ---------------------------------------------------------------------
+function App:say(text, level)
+    self.message, self.messageLevel = tostring(text), level or "ok"
+    if self.messageTimer then os.cancelTimer(self.messageTimer) end
+    self.messageTimer = os.startTimer(4)
+end
+
+function App:drawToast()
+    if not self.message then return end
+    local S, F, TH, pal = self.S, self.F, self.TH, self.pal
+    local ax, aw = self.toastX or 0, self.toastW or self.W
+    local text = F:fit(self.message, max(20, aw - 44))
+    local w = F:width(text) + 32
+    local x = ax + floor((aw - w) / 2)
+    local y = self.H - 26 - (self.toastLift or 0)
+    S:shadow(x, y, w, 18, 9, pal, 1.4)
+    S:rrect(x, y, w, 18, 9, TH.toast, pal)
+    local lv = self.messageLevel
+    S:disc(x + 8, y + 5, 8, lv == "error" and TH.danger or (lv == "warn" and TH.warn or TH.ok), pal)
+    S:text(F, x + 22, y + 6, text, TH.toastText)
+    self.hb:add("toast", x, y, w, 18)
+end
+
+-- ---------------------------------------------------------------------
+-- Okna modalne i haslo roota
+-- ---------------------------------------------------------------------
+-- Zdarzenia, ktore przychodza, gdy otwarte jest menu albo okno dialogowe.
+function App:modalEvent(ev)
+    if ev[1] == "iskra_theme" then
+        self:applyTheme()
+        return true
+    elseif ev[1] == "timer" and ev[2] == self.messageTimer then
+        self.message, self.messageTimer = nil, nil
+        return true
+    end
+    if self.onModalEvent then return self:onModalEvent(ev) end
+end
+
+function App:menu(x, y, items, opts) return self.kit:menu(self.ctx, x, y, items, opts) end
+function App:alert(title, text) return self.kit:alert(self.ctx, title, text) end
+function App:confirm(title, text, yes, no, danger) return self.kit:confirm(self.ctx, title, text, yes, no, danger) end
+function App:prompt(title, text, default, mask) return self.kit:prompt(self.ctx, title, text, default, mask) end
+function App:dialog(spec) return self.kit:dialog(self.ctx, spec) end
+
+-- Wykonuje fn jako root (okno z haslem roota). Zwraca true i wyniki fn albo nil.
+function App:asRoot(reason, fn, ...)
+    local fargs = table.pack(...)
+    local function run(pw) return table.pack(pcall(kernel.sudo, pw, fn, table.unpack(fargs, 1, fargs.n))) end
+    local res
+    if kernel.sudoValid() then
+        res = run(nil)
+    else
+        local text = reason or "Ta operacja wymaga uprawnień roota."
+        for attempt = 1, 3 do
+            local pw = self:prompt("Hasło roota", attempt == 1 and text or ("Nieprawidłowe hasło. " .. text), nil, true)
+            if not pw then return nil end
+            res = run(pw)
+            if not res[1] or res[2] then break end
+        end
+    end
+    if not res[1] then
+        self:say((tostring(res[2]):gsub("^.-:%d+: ", "")), "error")
+        return nil
+    end
+    if not res[2] then
+        self:say(res[3] or "Nieprawidłowe hasło roota", "error")
+        return nil
+    end
+    return true, table.unpack(res, 3, res.n)
+end
+
+-- ---------------------------------------------------------------------
+-- Ikony (.ipx 24x27 albo zmniejszone o polowe: 12x13)
+-- ---------------------------------------------------------------------
+function App:loadIcon(path, small)
+    local key = path .. (small and "|s" or "")
+    local ic = self.icons[key]
+    if ic == nil then
+        ic = pui.loadIpx(path, self.ICON_PAL) or false
+        if ic and small then ic = pui.minify(ic, 2) end
+        self.icons[key] = ic
+    end
+    return ic or nil
+end
+
+-- Ikona typu pliku (folder, tekst, lua, obrazek ...).
+function App:fileIcon(name, isDir, small)
+    return self:loadIcon(fs.combine(ROOT, "icons/" .. papp.kind(name, isDir) .. ".ipx"), small)
+        or self:loadIcon(fs.combine(ROOT, "icons/other.ipx"), small)
+end
+
+-- Ikona aplikacji (folder aplikacji) albo nil.
+function App:appIcon(dir, small)
+    if not dir then return nil end
+    return self:loadIcon(fs.combine(dir, "icon.ipx"), small)
+end
+
+-- ---------------------------------------------------------------------
+-- Kontrolki (rysowane w S, ze strefami klikniec w hb)
+-- ---------------------------------------------------------------------
+-- Przycisk (h = 14). style: nil, "primary", "danger". Zwraca szerokosc.
+function App:button(id, x, y, text, style, w, opts)
+    opts = opts or {}
+    w = w or self.F:width(text) + 16
+    if opts.disabled then
+        local S, TH, pal = self.S, self.TH, self.pal
+        S:rrect(x, y, w, 14, 4, pal:mix(TH.btn, opts.bg or TH.page, 0.4), pal, opts.bg or TH.page)
+        S:text(self.F, x + floor((w - self.F:width(text)) / 2), y + 4, text, TH.menuDisabled)
+        return w
+    end
+    self.kit:button(self.S, x, y, text, style, w, self.hover == (opts.key or id), opts.bg or self.TH.page)
+    self.hb:add(id, x, y, w, 15, opts.data, opts.key)
+    return w
+end
+
+--[[ Przycisk paska narzedzi: bez tla, pod kursorem podswietlony.
+     sym - symbol z pui.SYMBOLS albo nil, label - napis albo nil.
+     opts: w, h (16), bg (tlo pod spodem), on (wcisniety), disabled, fg,
+     data, key. Zwraca szerokosc. ]]
+function App:tool(id, x, y, sym, label, opts)
+    opts = opts or {}
+    local S, F, TH, pal = self.S, self.F, self.TH, self.pal
+    local s = sym and pui.SYMBOLS[sym]
+    local cw = (s and s.w or 0) + (label and F:width(label) or 0) + ((s and label) and 4 or 0)
+    local w = opts.w or (cw + (label and 14 or 10))
+    local h = opts.h or 16
+    local bg = opts.bg or TH.side
+    local key = opts.key or id
+    if opts.on then
+        S:rrect(x, y, w, h, 4, TH.toolOn, pal, bg)
+    elseif self.hover == key and not opts.disabled then
+        S:rrect(x, y, w, h, 4, TH.toolHover, pal, bg)
+    end
+    local fg = opts.disabled and TH.menuDisabled or (opts.fg or TH.text)
+    local cx = x + floor((w - cw) / 2)
+    if s then
+        S:symbol(sym, cx, y + floor((h - s.h) / 2), opts.symFg or fg)
+        cx = cx + s.w + 4
+    end
+    if label then S:text(F, cx, y + floor((h - 7) / 2), label, fg) end
+    if not opts.disabled then self.hb:add(id, x, y, w, h, opts.data, key) end
+    return w
+end
+
+-- Szerokosc przycisku paska narzedzi (bez rysowania).
+function App:toolWidth(sym, label)
+    local s = sym and pui.SYMBOLS[sym]
+    local cw = (s and s.w or 0) + (label and self.F:width(label) or 0) + ((s and label) and 4 or 0)
+    return cw + (label and 14 or 10)
+end
+
+-- Przycisk segmentowy; opts = { { id, label } ... }. Zwraca szerokosc.
+function App:segmented(x, y, opts, cur, bg)
+    local rects, total = self.kit:segmented(self.S, x, y, opts, cur, self.hover, bg or self.TH.side)
+    for _, r in ipairs(rects) do self.hb:add(r.id, r.x, r.y, r.w, r.h) end
+    return total
+end
+
+function App:segWidth(opts)
+    local _, total = self.kit:segWidths(opts)
+    return total
+end
+
+function App:switch(id, x, y, on, bg)
+    self.kit:switch(self.S, x, y, on, bg or self.TH.card)
+    self.hb:add(id, x, y, 24, 14)
+end
+
+-- Przycisk z lista (etykieta i strzalki gora/dol, jak NSPopUpButton).
+function App:popup(id, x, y, w, text, bg)
+    local S, F, TH, pal = self.S, self.F, self.TH, self.pal
+    bg = bg or TH.card
+    local fill = self.hover == id and pal:mix(TH.btn, TH.text, 0.08) or TH.btn
+    S:rrect(x, y + 1, w, 14, 4, TH.btnShadow, pal, bg)
+    S:rrect(x, y, w, 14, 4, fill, pal, bg)
+    S:text(F, x + 7, y + 4, F:fit(text, w - 22), TH.btnText)
+    S:symbol("updown", x + w - 11, y + 4, TH.btnText)
+    self.hb:add(id, x, y, w, 15)
+end
+
+--[[ Pasek przewijania (3 px, zaokraglony) przy prawej krawedzi obszaru:
+     x - kolumna, y/h - wysokosc obszaru, total - wysokosc tresci,
+     visible - widoczna czesc, offset - przewiniecie. Strefa id (data =
+     geometria dla App:scrollTo). ]]
+function App:scrollbar(id, x, y, h, total, visible, offset)
+    if total <= visible or h < 8 then return end
+    local S, TH, pal = self.S, self.TH, self.pal
+    local th = max(12, floor(h * visible / total))
+    local maxOff = total - visible
+    local ty = y + floor((h - th) * min(1, offset / maxOff) + 0.5)
+    S:rrect(x, ty + 1, 3, th - 2, 1, TH.scroll, pal)
+    self.hb:add(id, x - 3, y, 8, h, { y = y, h = h, th = th, max = maxOff })
+end
+
+-- Przewiniecie dla klikniecia / przeciagniecia paska w punkcie my.
+function App:scrollTo(z, my)
+    local g = z.data
+    if not g then return 0 end
+    local t = (my - g.y - g.th / 2) / max(1, g.h - g.th)
+    return floor(max(0, min(1, t)) * g.max + 0.5)
+end
+
+-- Podwojne klikniecie: true, gdy ten sam klucz kliknieto dwa razy w 0,5 s.
+function App:double(key)
+    local t = os.epoch("utc")
+    local last = self.clicks
+    if last.key == key and t - last.time < 500 then
+        last.key = nil
+        return true
+    end
+    last.key, last.time = key, t
+    return false
+end
+
+-- ---------------------------------------------------------------------
+-- Petla zdarzen
+-- ---------------------------------------------------------------------
+--[[ Wspolne zdarzenia. Zwraca: przerysowac?, zdarzenie obsluzone (nie
+     przekazywac aplikacji)? ]]
+function App:handle(ev)
+    local name = ev[1]
+    if name == "mouse_move" then
+        local z = ev[3] and self.hb:test(ev[3], ev[4])
+        local k = (z and z.id ~= "nop") and z.key or nil
+        if k ~= self.hover then
+            self.hover = k
+            return true, false
+        end
+        return false, false
+    elseif name == "mouse_click" then
+        local z = self.hb:test(ev[3], ev[4])
+        if z and z.id == "toast" then
+            self.message = nil
+            return true, true
+        end
+    elseif name == "iskra_theme" then
+        self:applyTheme()
+        return true, false
+    elseif name == "term_resize" then
+        local w, h = self.term.getSize(true)
+        self.S:resize(w, h, self.TH.page)
+        self.W, self.H = w, h
+        return true, false
+    elseif name == "timer" and ev[2] == self.messageTimer then
+        self.message, self.messageTimer = nil, nil
+        return true, true
+    elseif name == "iskra_focus" then
+        self.focused = ev[2] and true or false
+        if not ev[2] then self.hover = nil end
+        return true, false
+    end
+    return false, false
+end
+
+--[[ Petla: onEvent(ev) zwraca true (przerysuj), "quit" (koniec) albo nil.
+     "terminate" konczy aplikacje (A.onTerminate moze temu zapobiec,
+     zwracajac false). ]]
+function App:run(onEvent)
+    self:refresh()
+    while true do
+        local ev = table.pack(os.pullEventRaw())
+        if ev[1] == "terminate" then
+            if not self.onTerminate or self:onTerminate() ~= false then return end
+            self:refresh()
+        else
+            local dirty, consumed = self:handle(ev)
+            local r
+            if not consumed then r = onEvent(ev) end
+            if r == "quit" then return end
+            if dirty or r then self:refresh() end
+        end
+    end
+end
+
+return papp

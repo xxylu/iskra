@@ -869,6 +869,45 @@ local function text(x, y, s, col, shadow)
     end
 end
 
+-- Czcionka systemu (proporcjonalna, z polskimi literami) z lib/pui.lua;
+-- rysuje wprost do FB (ten sam uklad co powierzchnia pui). Bez niej -
+-- czcionka CC (text).
+local PF, SURF
+do
+    local root = (iskra and iskra.root) or "/iskra"
+    local ok, lib = pcall(dofile, fs.combine(root, "lib/pui.lua"))
+    local ok2, data = pcall(dofile, fs.combine(root, "lib/font.lua"))
+    if ok and type(lib) == "table" and ok2 and type(data) == "string" then
+        PF = lib.font(data)
+        SURF = setmetatable({}, getmetatable(lib.surface(1, 1)))
+    end
+end
+
+local function ptext(x, y, s, col, bold, shadow)
+    if not PF then
+        text(x, y, s, col, shadow)
+        return x + #s * 6
+    end
+    SURF.px, SURF.w, SURF.h = FB, W, H
+    SURF.cx1, SURF.cy1, SURF.cx2, SURF.cy2 = 0, 0, W - 1, H - 1
+    if shadow then SURF:text(PF, x + 1, y + 1, s, shadow, bold) end
+    return SURF:text(PF, x, y, s, col, bold)
+end
+local function pwidth(s, bold) return PF and PF:width(s, bold) or #s * 6 end
+local function pfit(s, w)
+    if PF then return PF:fit(s, w) end
+    local n = math.floor(w / 6)
+    return #s > n and (s:sub(1, math.max(0, n - 1)) .. "~") or s
+end
+
+-- prostokat z zaokraglonymi rogami (1 piksel)
+local function pill(x0, y0, x1, y1, col)
+    for y = max(0, y0), min(H - 1, y1) do
+        local edge = (y == y0 or y == y1)
+        for x = max(0, x0 + (edge and 1 or 0)), min(W - 1, x1 - (edge and 1 or 0)) do FB[y * W + x + 1] = col end
+    end
+end
+
 -- "Szyba": przyciemnia prostokat o k odcieni (piksele z ramp), reszta -> czern.
 local function glass(x0, y0, x1, y1, k)
     for y = max(0, y0), min(H - 1, y1) do
@@ -896,8 +935,8 @@ local current
 
 -- 1. Wezel torusa: cieniowanie Gourauda, odblaski, ruchome swiatlo punktowe.
 scenes[1] = {
-    name = "Wezel", title = "Wezel torusa (2,3)",
-    info = "Gouraud + odblaski Blinna-Phonga, swiatlo punktowe",
+    name = "Węzeł", title = "Węzeł torusa (2,3)",
+    info = "Gouraud + odblaski Blinna-Phonga, światło punktowe",
     init = function(S)
         skyRamp(0.02, 0.01, 0.06, 0.22, 0.10, 0.30)
         local gold = material(1.0, 0.68, 0.20, 0.95, 0.06)
@@ -931,8 +970,8 @@ scenes[1] = {
 
 -- 2. Tekstury: przenikajace sie szesciany (bufor glebokosci) i podloga.
 scenes[2] = {
-    name = "Tekstury", title = "Tekstury i bufor glebokosci",
-    info = "korekcja perspektywy (P), przenikanie bryl",
+    name = "Tekstury", title = "Tekstury i bufor głębokości",
+    info = "korekcja perspektywy (P), przenikanie brył",
     init = function(S)
         skyRamp(0.08, 0.10, 0.22, 0.52, 0.60, 0.78)
         local wood = material(0.66, 0.44, 0.20, 0.15)
@@ -1067,8 +1106,8 @@ local function heightAt(x, z)
 end
 
 scenes[3] = {
-    name = "Teren", title = "Teren z mapy wysokosci",
-    info = "mgla, woda z falami, obcinanie plaszczyzna bliska",
+    name = "Teren", title = "Teren z mapy wysokości",
+    info = "mgła, woda z falami, obcinanie płaszczyzną bliską",
     init = function(S)
         -- dzien: slonce z boku (wyrazna rzezba terenu), lekka mgla w oddali
         skyRamp(0.20, 0.38, 0.80, 0.80, 0.87, 0.96)
@@ -1191,7 +1230,7 @@ scenes[3] = {
 -- 4. Lustrzana posadzka: odbicia i cienie rzutowane.
 scenes[4] = {
     name = "Odbicia", title = "Odbicia i cienie",
-    info = "lustro (dithering), cienie rzutowane na posadzke",
+    info = "lustro (dithering), cienie rzucane na posadzkę",
     init = function(S)
         skyRamp(0.03, 0.03, 0.07, 0.30, 0.32, 0.42)
         local tileA = material(0.86, 0.86, 0.90, 0.6)
@@ -1252,7 +1291,7 @@ scenes[4] = {
 -- 5. Galaktyka: czasteczki, roznicowy obrot ramion, gwiazdy w tle.
 scenes[5] = {
     name = "Galaktyka", title = "Galaktyka spiralna",
-    info = "4000 czasteczek z buforem glebokosci",
+    info = "4000 cząsteczek z buforem głębokości",
     init = function(S)
         skyRamp(0.0, 0.0, 0.02, 0.03, 0.02, 0.08)
         local blue = material(0.55, 0.70, 1.0, 0.5, 0)
@@ -1354,60 +1393,69 @@ scenes[5] = {
 local fps, frameMs = 0, 0
 local TABS = {}
 
+local TAB_H = 15     -- wysokosc paska scen (u dolu)
+
 local function hud()
     local S = current
-    glass(0, 0, W - 1, 10, 6)
-    text(3, 1, ("%d %s"):format(S.index, S.title), 0, 15)
-    local right = W >= 200 and ("%d kl/s  %d ms"):format(fps, frameMs) or ("%d kl/s"):format(fps)
-    text(W - #right * 6 - 3, 1, right, 5, 15)
-    -- pasek scen
+    -- gorny pasek: tytul i licznik klatek
+    glass(0, 0, W - 1, 12, 6)
+    ptext(6, 3, S.title, 0, true, 15)
+    local right = W >= 200 and ("%d kl/s   %d ms"):format(fps, frameMs) or ("%d kl/s"):format(fps)
+    ptext(W - pwidth(right) - 6, 3, right, 8, false, 15)
+    -- pasek scen (przyciski jak w systemie)
     TABS = {}
-    local y0 = H - 11
+    local y0 = H - TAB_H
     glass(0, y0, W - 1, H - 1, 6)
-    local full = 3
-    for _, sc in ipairs(scenes) do full = full + #sc.name * 6 + 8 end
-    local x = 3
+    local full = 6
+    for _, sc in ipairs(scenes) do full = full + pwidth(sc.name) + 16 end
+    local x = 4
     for i, sc in ipairs(scenes) do
         local label = full <= W and sc.name or tostring(i)
-        local wpx = #label * 6 + 5
-        if i == S.index then
-            for yy = y0 + 1, H - 1 do
-                for xx = x - 2, x + wpx - 4 do plot(xx, yy, 11) end
-            end
-        end
-        text(x, y0 + 2, label, i == S.index and 0 or 8)
-        TABS[i] = { x - 2, x + wpx - 4 }
-        x = x + wpx + 3
+        local wpx = pwidth(label) + 14
+        local on = i == S.index
+        if on then pill(x, y0 + 2, x + wpx - 1, H - 3, 11) end
+        ptext(x + 7, y0 + 5, label, on and 0 or 8)
+        TABS[i] = { x, x + wpx - 1 }
+        x = x + wpx + 2
     end
-    local st = ("%d trojk."):format(stats.tris)
-    if stats.points then st = ("%d punktow"):format(stats.points) end
-    if H > 40 then text(W - #st * 6 - 3, 12, st, 8, 15) end
+    -- statystyki i opis sceny
+    local st = ("%d trójkątów"):format(stats.tris)
+    if stats.points then st = ("%d punktów"):format(stats.points) end
+    local stw = pwidth(st)
+    if H > 40 then ptext(W - stw - 6, 16, st, 8, false, 15) end
     if S.info and H > 60 then
-        local room = floor((W - 12 - #st * 6) / 6)
-        local info = S.info
-        if #info > room then info = info:sub(1, max(0, room - 1)) .. "~" end
-        if room > 8 then text(3, 12, info, 8, 15) end
+        local room = W - 18 - stw
+        if room > 40 then ptext(6, 16, pfit(S.info, room), 8, false, 15) end
     end
     if opt.help then
+        local function onoff(v) return v and "wł." or "wył." end
         local lines = {
-            "1-5, Tab   sceny",
-            "mysz       obrot kamery",
-            "kolko      przyblizenie",
-            "W          siatka " .. (opt.wire and "[wl]" or "[wyl]"),
-            "D          dithering " .. (opt.dither and "[wl]" or "[wyl]"),
-            "P          perspektywa " .. (opt.persp and "[wl]" or "[wyl]"),
-            "Spacja     pauza",
-            "R          kamera od nowa",
-            "H          pomoc",
+            { "1-5, Tab", "sceny" },
+            { "mysz", "obrót kamery" },
+            { "kółko", "przybliżenie" },
+            { "W", "siatka: " .. onoff(opt.wire) },
+            { "D", "dithering: " .. onoff(opt.dither) },
+            { "P", "perspektywa: " .. onoff(opt.persp) },
+            { "Spacja", "pauza" },
+            { "R", "kamera od nowa" },
+            { "H", "pomoc" },
         }
-        local wpx = 0
-        for _, l in ipairs(lines) do wpx = max(wpx, #l * 6) end
-        local x0 = floor((W - wpx) / 2) - 4
-        local y1 = floor((H - #lines * 10) / 2) - 3
-        glass(x0, y1, x0 + wpx + 8, y1 + #lines * 10 + 5, 9)
-        for i, l in ipairs(lines) do text(x0 + 4, y1 + 4 + (i - 1) * 10, l, 0, 15) end
+        local kw, dw = 0, 0
+        for _, l in ipairs(lines) do
+            kw = max(kw, pwidth(l[1]))
+            dw = max(dw, pwidth(l[2]))
+        end
+        local wpx = kw + 12 + dw
+        local x0 = floor((W - wpx) / 2) - 8
+        local y1 = floor((H - #lines * 11) / 2) - 6
+        glass(x0, y1, x0 + wpx + 16, y1 + #lines * 11 + 10, 9)
+        for i, l in ipairs(lines) do
+            local yy = y1 + 7 + (i - 1) * 11
+            ptext(x0 + 8 + kw - pwidth(l[1]), yy, l[1], 8, false, 15)
+            ptext(x0 + 8 + kw + 12, yy, l[2], 0, false, 15)
+        end
     elseif H > 50 then
-        text(3, y0 - 10, "H - pomoc", 8, 15)
+        ptext(6, y0 - 11, "H - pomoc", 8, false, 15)
     end
 end
 
@@ -1472,7 +1520,7 @@ while true do
     elseif ev == "mouse_click" then
         local x, y = floor(b / RS), floor(c / RS)
         local hit = false
-        if y >= H - 11 then
+        if y >= H - TAB_H then
             for i, t in ipairs(TABS) do
                 if x >= t[1] and x <= t[2] then setScene(i) hit = true end
             end

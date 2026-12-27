@@ -2,7 +2,7 @@
   Iskra OS - interfejs rysowany w pikselach (pui)
 
   Wspolna biblioteka elementow rysowanych w trybie graficznym CraftOS-PC
-  (pasek zadan pulpitu, Ustawienia):
+  (pasek zadan pulpitu, aplikacje - patrz tez lib/papp.lua):
 
     * czcionka proporcjonalna zbudowana z czcionki CC (lib/font.lua):
       kazdy znak ma swoja szerokosc, sa polskie litery (napisy w UTF-8:
@@ -263,10 +263,52 @@ local SYMBOLS = {
     chevR = { "##..", ".##.", "..##", ".##.", "##.." },
     chevL = { "..##", ".##.", "##..", ".##.", "..##" },
     chevD = { "##...##", ".##.##.", "..###..", "...#..." },
+    chevU = { "...#...", "..###..", ".##.##.", "##...##" },
     updown = { "..#..", ".###.", "##.##", ".....", "##.##", ".###.", "..#.." },
     lock = { ".###.", "#...#", "#...#", "#####", "##.##", "##.##", "#####" },
     plus = { "..#..", "..#..", "#####", "..#..", "..#.." },
     dot = { ".##.", "####", "####", ".##." },
+    -- paski narzedzi aplikacji
+    arrowL = { "...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..." },
+    arrowR = { "...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..." },
+    arrowU = { "...#...", "..###..", ".#.#.#.", "#..#..#", "...#...", "...#...", "...#..." },
+    home = { "...#...", "..###..", ".#####.", "#######", ".#...#.", ".#.#.#.", ".#.#.#." },
+    refresh = { "..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.." },
+    search = { ".###...", "#...#..", "#...#..", "#...#..", ".###...", "....##.", ".....##" },
+    trash = { "..###..", "#######", ".#####.", ".#.#.#.", ".#.#.#.", ".#.#.#.", "..###.." },
+    xmark = { "##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##" },
+    close = { "#...#", ".#.#.", "..#..", ".#.#.", "#...#" },
+    play = { "#....", "##...", "###..", "####.", "###..", "##...", "#...." },
+    pause = { "##.##", "##.##", "##.##", "##.##", "##.##", "##.##", "##.##" },
+    stop = { "######", "######", "######", "######", "######", "######" },
+    minus = { "#####" },
+    list = { "#.#####", ".......", "#.#####", ".......", "#.#####", ".......", "#.#####" },
+    menu = { "#######", ".......", "#######", ".......", "#######" },
+    more = { "##.##.##", "##.##.##" },
+    pencil = { ".....##", "....###", "...###.", "..###..", ".###...", "##.....", "#......" },
+    bucket = { "..#....", ".#.#...", "#...#..", "##...#.", "###.#.#", "####..#", ".##...#" },
+    eraser = { "...###.", "..#####", ".#####.", "#.###..", "#..#...", ".##....", "#######" },
+    picker = { ".....##", "....###", "...###.", "..#.#..", ".#.#...", "#.#....", "##....." },
+    line = { "......#", ".....#.", "....#..", "...#...", "..#....", ".#.....", "#......" },
+    rect = { "#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######" },
+    save = { "######.", "#.##.##", "#.##..#", "#.....#", "#.###.#", "#.###.#", "#######" },
+    file = { "####..", "#..##.", "#...##", "#....#", "#....#", "#....#", "######" },
+    undo = { ".#.....", "##.....", "#####..", "##...#.", ".#....#", "......#", "....##." },
+    redo = { ".....#.", ".....##", "..#####", ".#...##", "#....#.", "#......", ".##...." },
+    sidebar = { "#######", "#..#..#", "#..#..#", "#..#..#", "#..#..#", "#######" },
+    prompt = { "#......", ".#.....", "..#....", ".#.....", "#..####" },
+    drive = { ".#####.", "#.....#", "#######", "#.....#", "#...#.#", "#######" },
+    info = { "..###..", ".#...#.", "#..#..#", "#.....#", "#..#..#", ".#.#.#.", "..###.." },
+    copy = { "####...", "#..#...", "#.####.", "#.#..#.", "###..#.", "..#..#.", "..####." },
+    text = { "#######", "#..#..#", "...#...", "...#...", "...#...", "...#...", "..###.." },
+    -- menu pulpitu
+    power = { "...#...", ".#.#.#.", "#..#..#", "#.....#", "#.....#", ".#...#.", "..###.." },
+    logout = { "###....", "#......", "#..#...", "#.#####", "#..#...", "#......", "###...." },
+    restore = { "..#####", "..#...#", "#####.#", "#...#.#", "#...###", "#...#..", "#####.." },
+    maximize = { "#######", "#######", "#.....#", "#.....#", "#.....#", "#.....#", "#######" },
+    open = { "...####", ".....##", "....#.#", "#..#..#", "#.#....", "#......", "#####.." },
+    newfile = { "####...", "#..##..", "#...#..", "#..###.", "#...#..", "#......", "#####.." },
+    newdir = { "###....", "#######", "#..#..#", "#.###.#", "#..#..#", "#######" },
 }
 pui.SYMBOLS = {}
 for name, pic in pairs(SYMBOLS) do
@@ -283,6 +325,45 @@ for name, pic in pairs(SYMBOLS) do
     end
     pui.SYMBOLS[name] = { w = w, h = #pic, pts = pts }
 end
+
+-- =====================================================================
+-- Kolory motywow (jak w macOS / iOS) - wspolne dla wszystkich aplikacji
+-- graficznych (0xRRGGBB; aplikacja zamienia je na indeksy swojej palety)
+-- =====================================================================
+pui.THEMES = {
+    light = {
+        page = 0xF2F2F7, side = 0xE7E7EC, sideLine = 0xD3D3D8, sideHover = 0xDADAE0,
+        card = 0xFFFFFF, cardBorder = 0xE1E1E6, sep = 0xE6E6EB, hover = 0xF0F0F5, alt = 0xF6F6F9,
+        text = 0x1C1C1E, sub = 0x8A8A8F, head = 0x6D6D72,
+        accent = 0x0A7AFF, accentText = 0xFFFFFF, sel = 0x0A7AFF, selText = 0xFFFFFF, selSub = 0xCFE4FF,
+        selDim = 0xD6D6DC, selDimText = 0x1C1C1E,
+        danger = 0xFF3B30, ok = 0x34C759, warn = 0xFF9F0A,
+        btn = 0xE5E5EA, btnText = 0x1C1C1E, btnShadow = 0xCDCDD2,
+        on = 0x34C759, off = 0xE2E2E7, knob = 0xFFFFFF,
+        seg = 0xE3E3E8, segSel = 0xFFFFFF, segText = 0x1C1C1E,
+        field = 0xFFFFFF, fieldBorder = 0xC9C9CE,
+        menu = 0xFAFAFC, menuBorder = 0xC6C6CC, menuSel = 0x0A7AFF, menuSelText = 0xFFFFFF,
+        menuText = 0x1C1C1E, menuDisabled = 0xB0B0B5, menuSep = 0xE0E0E5, dialog = 0xFAFAFC,
+        toast = 0x2C2C2E, toastText = 0xF2F2F7, scroll = 0xC2C2C7, bar = 0xECECF1,
+        toolHover = 0xDADADF, toolOn = 0xCDCDD3,
+    },
+    dark = {
+        page = 0x1C1C1E, side = 0x252527, sideLine = 0x37373A, sideHover = 0x313134,
+        card = 0x2C2C2E, cardBorder = 0x3A3A3C, sep = 0x3A3A3C, hover = 0x363639, alt = 0x313133,
+        text = 0xF2F2F7, sub = 0x98989F, head = 0x8E8E93,
+        accent = 0x0A84FF, accentText = 0xFFFFFF, sel = 0x0A84FF, selText = 0xFFFFFF, selSub = 0xCFE4FF,
+        selDim = 0x48484C, selDimText = 0xF2F2F7,
+        danger = 0xFF453A, ok = 0x30D158, warn = 0xFF9F0A,
+        btn = 0x3D3D40, btnText = 0xF2F2F7, btnShadow = 0x1F1F21,
+        on = 0x30D158, off = 0x48484B, knob = 0xFFFFFF,
+        seg = 0x3A3A3D, segSel = 0x636367, segText = 0xF2F2F7,
+        field = 0x1C1C1E, fieldBorder = 0x4A4A4D,
+        menu = 0x2E2E31, menuBorder = 0x4A4A4E, menuSel = 0x0A84FF, menuSelText = 0xFFFFFF,
+        menuText = 0xF2F2F7, menuDisabled = 0x6A6A6F, menuSep = 0x434346, dialog = 0x2E2E31,
+        toast = 0xE5E5EA, toastText = 0x1C1C1E, scroll = 0x5A5A5E, bar = 0x1E1E21,
+        toolHover = 0x37373A, toolOn = 0x47474B,
+    },
+}
 
 -- =====================================================================
 -- Paleta z mieszaniem kolorow
@@ -791,6 +872,19 @@ function pui.minify(img, k)
     return { w = w, h = h, rows = rows }
 end
 
+-- Obrazek powiekszony k razy (kazdy piksel - kwadrat k x k).
+function pui.magnify(img, k)
+    local rows = {}
+    for y = 1, img.h do
+        local src = img.rows[y]
+        local t = {}
+        for x = 1, img.w do t[x] = string.rep(src:sub(x, x), k) end
+        local line = concat(t)
+        for j = 1, k do rows[#rows + 1] = line end
+    end
+    return { w = img.w * k, h = img.h * k, rows = rows }
+end
+
 -- =====================================================================
 -- Strefy klikniec (w pikselach)
 -- =====================================================================
@@ -1035,28 +1129,33 @@ end
 -- ---------------------------------------------------------------------
 
 --[[ Menu podreczne w punkcie (x, y) powierzchni. items: { label = ...,
-     disabled = true, checked = true } albo "-" (separator).
+     disabled = true, checked = true, hint = "Ctrl+S" } albo "-" (separator).
+     opts.nav - strzalki lewo/prawo zamykaja menu i zwracaja "prev"/"next"
+     (pasek menu); opts.sel - pozycja zaznaczona na starcie.
      Zwraca indeks wybranej pozycji albo nil. ]]
-function Kit:menu(app, x, y, items)
+function Kit:menu(app, x, y, items, opts)
+    opts = opts or {}
     local th, F, pal = self.th, self.F, self.pal
     local S = app.S
     local ROW, SEP = 15, 7
     local w, h = 60, 8
-    local anyCheck = false
+    local anyCheck, hintW = false, 0
     for _, it in ipairs(items) do
         if it == "-" then
             h = h + SEP
         else
+            if it.hint then hintW = max(hintW, F:width(it.hint) + 14) end
             w = max(w, F:width(it.label) + 34)
             h = h + ROW
             if it.checked then anyCheck = true end
         end
     end
+    w = w + hintW
     w = min(w, S.w - 4)
     if x + w > S.w - 2 then x = max(2, S.w - 2 - w) end
     if y + h > S.h - 2 then y = max(2, min(S.h - 2 - h, y - h - 16)) end
     local base = S:snapshot()
-    local sel = nil
+    local sel = opts.sel
     local rows = {}
 
     local function selectable(i)
@@ -1077,7 +1176,11 @@ function Kit:menu(app, x, y, items)
                 if on then S:rrect(x + 4, yy, w - 8, ROW, 4, th.menuSel, pal) end
                 local fg = it.disabled and th.menuDisabled or (on and th.menuSelText or th.menuText)
                 if it.checked then S:symbol("check", x + 9, yy + 4, on and th.menuSelText or th.accent) end
-                S:text(F, x + (anyCheck and 21 or 12), yy + 4, F:fit(it.label, w - 30), fg)
+                S:text(F, x + (anyCheck and 21 or 12), yy + 4, F:fit(it.label, w - 30 - hintW), fg)
+                if it.hint then
+                    S:text(F, x + w - 12 - F:width(it.hint), yy + 4, it.hint,
+                        it.disabled and th.menuDisabled or (on and th.menuSelText or th.sub))
+                end
                 rows[i] = { yy, yy + ROW - 1 }
                 yy = yy + ROW
             end
@@ -1131,6 +1234,9 @@ function Kit:menu(app, x, y, items)
             elseif k == keys.backspace or k == keys.tab then
                 S:restore(base)
                 return nil
+            elseif opts.nav and (k == keys.left or k == keys.right) then
+                S:restore(base)
+                return k == keys.left and "prev" or "next"
             end
         elseif name == "term_resize" or (name == "iskra_focus" and not ev[2]) then
             return nil
