@@ -1,15 +1,17 @@
-2.1.0 Piksele
+1.0.7 Vanguard
 
-Okno Uruchom w pikselach: podpowiada aplikacje, pliki, polecenia i ostatnio wpisane komendy.
+Instalator: install.lua pobiera system z GitHuba, tworzy konto użytkownika i roota, pozwala wybrać ustawienia (motyw, zegar, skala ekranu, etykieta, autostart) i aplikacje. Na komputerze z Iskra OS może tylko podmienić pliki systemowe albo zrobić czystą instalację. Po instalacji usuwa się sam, a po przerwaniu sprząta pliki tymczasowe.
 
-Okna systemowe (hasło roota, operacje na plikach, Otwórz za pomocą, błąd programu) i powiadomienia rysowane w pikselach.
+Ustawienia > Aplikacje: instalowanie aplikacji z repozytorium i odinstalowywanie. Aplikacji systemowych nie można odinstalować, ale można je zainstalować ponownie. Niezainstalowane są wyszarzone, a aplikacje spoza repozytorium oznaczone jako zewnętrzne.
 
-Menedżer zadań pokazuje bieżące obciążenie CPU i opóźnienie każdego procesu.
+Kosz na pulpicie i w Plikach: usunięte pliki trafiają do kosza, skąd można je przywrócić albo usunąć na zawsze. Pliki można przeciągać na ikonę kosza, a Shift+Delete usuwa od razu.
 
-Pliki i O systemie pokazują zajęte miejsce i limit dysku komputera.
+Ustawienia: System, Aplikacje i Uaktualnienia na górze listy, potem Użytkownicy.
 
-Ustawienia: nowa zakładka Ekran - rozdzielczość, skala, monitory i kopia pulpitu na monitorze.
+Ustawienia > Ekran: rozdzielczość, skala 100-150%, monitory i kopia pulpitu na monitorze.
 
-Ustawienia: nowa zakładka Uaktualnienia - sprawdzanie i instalacja nowej wersji z GitHuba.
+Ustawienia > Uaktualnienia: sprawdzanie i instalacja nowej wersji z GitHuba. Uaktualnienie nie zmienia kont, plików użytkowników, autostartu ani odinstalowanych aplikacji.
 
-Nazwa konta nie zajmuje już miejsca na pasku zadań - jest w menu Start.
+Okno Uruchom, okna systemowe i powiadomienia rysowane w pikselach. Menedżer zadań pokazuje obciążenie CPU i opóźnienie procesów, a Pliki i O systemie - zajęte miejsce na dysku.
+
+Repozytorium zawiera tylko pliki systemu - bez kont i plików użytkowników.

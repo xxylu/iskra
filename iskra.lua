@@ -6,7 +6,7 @@
   Pliki systemu leza w katalogu "iskra" obok tego programu.
 ]]
 
-local VERSION = "2.0" -- gdy brak pliku .version (numer wersji czytany z niego przy starcie)
+local VERSION = "1.0" -- gdy brak pliku .version (numer wersji czytany z niego przy starcie)
 
 if _G.iskra and _G.iskra.running then
     printError("Iskra OS juz dziala.")
