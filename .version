@@ -1,7 +1,5 @@
-1.1.1 Vanguard
+1.1.2 Vanguard
 
-Płynniejsze przeciąganie okien: przy szybkim ruchu myszy system rysuje jedną klatkę na całą serię ruchów, więc okno nie zostaje w tyle za kursorem i nie przeskakuje.
+Kanał beta: w Ustawienia > Uaktualnienia można wybrać wersje beta i dostawać nowe funkcje wcześniej, zanim trafią do wersji stabilnej. Do wersji stabilnych można wrócić w każdej chwili, a pliki z bety, których w nich nie ma, są wtedy usuwane. W terminalu: update kanal beta albo update kanal stabilny.
 
-Nowe ustawienie w Ustawienia > Ekran: Odświeżanie ekranu 20, 30 albo 60 Hz. CraftOS-PC domyślnie pokazuje obraz 20 razy na sekundę, a przy 60 Hz okna i kursor poruszają się wyraźnie płynniej. Ustawienie dotyczy całego CraftOS-PC.
-
-Poprawiony zaokrąglony róg okna leżącego nad paskiem tytułu albo bokiem innego okna: w rogu nie widać już kawałka ramki ani przycisku okna pod spodem.
+Scena 3D: napisy i pasek scen mają zawsze ten sam rozmiar, a obraz w dużym oknie jest ostrzejszy i traci ostrość stopniowo, zamiast nagle powiększać się dwa razy.

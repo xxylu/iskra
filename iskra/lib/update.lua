@@ -10,6 +10,18 @@
                                     
       Drugi punkt.
 
+  Wersja beta ma przyrostek: 1.2.0-beta.1 (tez -alpha.N, -rc.N). Jest
+  starsza od 1.2.0, a nowsza od 1.1.x i od 1.2.0-beta.0.
+
+  Kanaly: "stable" - galaz main, "beta" - galaz test (update.CHANNELS).
+  Kanal jest w /.settings (iskra.update.channel; zmiana jako root), a
+  iskra.update.branch ustawia galaz recznie (ma pierwszenstwo przed kanalem).
+
+  Po instalacji systemu plik iskra/etc/update zapamietuje galaz, commit,
+  wersje i liste zapisanych plikow. Przy nastepnej instalacji pliki z tej
+  listy, ktorych nie ma w nowej wersji, sa usuwane - np. po powrocie
+  z bety do wersji stabilnej nie zostaja pliki z bety.
+
   Siec dziala bez blokowania programu: update.task(fn) uruchamia fn
   w korutynie, ktora czeka na zdarzenia http_success / http_failure;
   program przekazuje jej kazde zdarzenie przez task:event(ev) (albo
@@ -32,7 +44,10 @@ local update = {}
 
 update.REPO = "xxylu/iskra"
 update.BRANCH = "main"
+update.CHANNELS = { stable = "main", beta = "test" }
+update.CHANNEL_KEY = "iskra.update.channel"
 update.FILE = ".version"
+update.STATE = "iskra/etc/update"
 -- tych sciezek instalacja nie nadpisuje (dane uzytkownikow i komputera)
 update.KEEP = { "home/", "root/", "tmp/", "iskra/etc/", ".settings", ".git/", ".github/",
     "install.lua", "installer/", ".gitignore", "README.md", "startup/" }   -- startup: autostart ustawia uzytkownik
@@ -45,15 +60,33 @@ local PARALLEL = 6     -- ile plikow pobierac naraz
 local TIMEOUT = 20     -- s na jedno zapytanie
 
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+local PRE = { alpha = true, beta = true, rc = true }   -- przyrostki wersji przedpremierowych
 
--- Repozytorium i galaz (mozna zmienic: set iskra.update.repo uzytkownik/repo).
+-- Kanal uaktualnien: "stable" albo "beta".
+function update.channel()
+    local c = settings and settings.get(update.CHANNEL_KEY)
+    return c == "beta" and "beta" or "stable"
+end
+
+-- Zmienia kanal (zapis /.settings - wolaj jako root). true albo nil i blad.
+function update.setChannel(c)
+    if not update.CHANNELS[c] then return nil, "Nieznany kanał: " .. tostring(c) end
+    if not settings then return nil, "Brak ustawień komputera" end
+    if c == "stable" then settings.unset(update.CHANNEL_KEY) else settings.set(update.CHANNEL_KEY, c) end
+    if not settings.save() then return nil, "Nie udało się zapisać ustawień" end
+    return true
+end
+
+--[[ Repozytorium, galaz, kanal i czy galaz ustawiono recznie (set
+     iskra.update.repo uzytkownik/repo, set iskra.update.branch galaz). ]]
 function update.source()
-    local repo, branch = update.REPO, update.BRANCH
+    local repo, branch = update.REPO, nil
     if settings then
         repo = settings.get("iskra.update.repo") or repo
-        branch = settings.get("iskra.update.branch") or branch
+        branch = settings.get("iskra.update.branch")
     end
-    return repo, branch
+    local channel = update.channel()
+    return repo, branch or update.CHANNELS[channel] or update.BRANCH, channel, branch ~= nil
 end
 
 -- ---------------------------------------------------------------------
@@ -73,6 +106,15 @@ function update.parse(text)
     local ver, name = head:match("^[vV]?(%d+[%d%.]*)(.*)$")
     if not ver then return nil, "Niepoprawny numer wersji: " .. head end
     ver = ver:gsub("%.+$", "")
+    -- wersja przedpremierowa: 1.2.0-beta.1, 1.2.0-beta2, 1.2.0-rc.1
+    local pre, preN, rest = name:match("^%-(%a+)%.?(%d*)(.*)$")
+    if pre and PRE[pre:lower()] then
+        pre = pre:lower()
+        ver = ver .. "-" .. pre .. (preN ~= "" and ("." .. preN) or "")
+        name = rest
+    else
+        pre = nil
+    end
     name = trim(name):gsub("^%((.-)%)$", "%1"):gsub("^[%-:]%s*", ""):gsub("^\226\128[\147\148]%s*", "")
     name = trim((name:gsub("^[\"'](.*)[\"']$", "%1")))
     local notes, cur = {}, nil
@@ -90,7 +132,7 @@ function update.parse(text)
             end
         end
     end
-    return { version = ver, name = name ~= "" and name or nil, notes = notes }
+    return { version = ver, name = name ~= "" and name or nil, notes = notes, pre = pre }
 end
 
 -- "1.2.10 Nazwa" / "1.2.10"
@@ -99,16 +141,35 @@ function update.label(info)
     return info.version .. (info.name and (" " .. info.name) or "")
 end
 
--- Porownuje numery wersji: -1 (a starsza), 0, 1 (a nowsza).
-function update.compare(a, b)
-    local pa, pb = {}, {}
-    for n in tostring(a):gmatch("%d+") do pa[#pa + 1] = tonumber(n) end
-    for n in tostring(b):gmatch("%d+") do pb[#pb + 1] = tonumber(n) end
+-- numery wersji (1.2.0 -> { 1, 2, 0 }), przyrostek ("beta") i jego numery
+local function splitVersion(v)
+    local core, pre = tostring(v):match("^([^%-]*)%-?(.*)$")
+    local nums, pnums = {}, {}
+    for n in core:gmatch("%d+") do nums[#nums + 1] = tonumber(n) end
+    for n in pre:gmatch("%d+") do pnums[#pnums + 1] = tonumber(n) end
+    return nums, pre:match("^%a*"):lower(), pnums, pre ~= ""
+end
+
+local function compareNums(pa, pb)
     for i = 1, math.max(#pa, #pb) do
         local x, y = pa[i] or 0, pb[i] or 0
         if x ~= y then return x < y and -1 or 1 end
     end
     return 0
+end
+
+--[[ Porownuje numery wersji: -1 (a starsza), 0, 1 (a nowsza). Wersja
+     przedpremierowa jest starsza od wydania o tym samym numerze
+     (1.2.0-beta.3 < 1.2.0); alpha < beta < rc. ]]
+function update.compare(a, b)
+    local na, wa, pa, hasA = splitVersion(a)
+    local nb, wb, pb, hasB = splitVersion(b)
+    local c = compareNums(na, nb)
+    if c ~= 0 or (not hasA and not hasB) then return c end
+    if not hasA then return 1 end
+    if not hasB then return -1 end
+    if wa ~= wb then return wa < wb and -1 or 1 end
+    return compareNums(pa, pb)
 end
 
 -- Zainstalowana wersja (plik /.version); bez pliku - fallback.
@@ -124,6 +185,18 @@ function update.current(dir, fallback)
         end
     end
     return { version = fallback or (_G.iskra and _G.iskra.version) or "0", notes = {} }
+end
+
+-- Stan ostatniej instalacji systemu (plik iskra/etc/update): { branch, ref,
+-- version, files = { sciezka, ... } } albo {} (system sprzed tej funkcji).
+function update.installed(dir)
+    local path = "/" .. fs.combine(dir or "", update.STATE)
+    if not fs.exists(path) or fs.isDir(path) then return {} end
+    local h = fs.open(path, "r")
+    if not h then return {} end
+    local t = textutils.unserialize(h.readAll() or "")
+    h.close()
+    return type(t) == "table" and t or {}
 end
 
 -- ---------------------------------------------------------------------
@@ -336,22 +409,35 @@ end
 -- Sprawdzanie i pobieranie
 -- ---------------------------------------------------------------------
 --[[ Zadanie: sprawdza wersje w repozytorium. Wynik: { remote, current,
-     newer, repo, ref } (ref - commit, z ktorego pochodzi plik). ]]
+     newer, back, repo, ref, branch, channel } (ref - commit, z ktorego
+     pochodzi plik). back - powrot do wersji stabilnej: kanal stabilny,
+     a zainstalowana jest beta albo wersja z innej galezi (wolno ja
+     zainstalowac, choc nie jest nowsza). ]]
 function update.check(t)
     t.status = "Sprawdzanie..."
-    local repo, branch = update.source()
+    local repo, branch, channel = update.source()
     local ref = update.ref(t, repo, branch)
     local body, err, code = update.fetchFile(t, repo, ref, update.FILE)
     if not body then
-        if code == 404 then error("W repozytorium " .. repo .. " nie ma pliku " .. update.FILE, 0) end
+        if code == 404 then
+            if branch == update.CHANNELS.beta and branch ~= update.CHANNELS.stable then
+                error("Na kanale beta nie ma teraz żadnej wersji (brak gałęzi " .. branch .. " w repozytorium "
+                    .. repo .. ")", 0)
+            end
+            error("W repozytorium " .. repo .. " (gałąź " .. branch .. ") nie ma pliku " .. update.FILE, 0)
+        end
         error(netError(err, code), 0)
     end
     local remote, perr = update.parse(body)
     if not remote then error("Plik " .. update.FILE .. " w repozytorium: " .. perr, 0) end
     local current = update.current()
+    local newer = update.compare(remote.version, current.version) > 0
+    local from = update.installed().branch
+    local back = not newer and channel == "stable"
+        and (current.pre ~= nil or (type(from) == "string" and from ~= branch))
     return {
-        remote = remote, current = current, repo = repo, ref = ref,
-        newer = update.compare(remote.version, current.version) > 0,
+        remote = remote, current = current, repo = repo, ref = ref, branch = branch, channel = channel,
+        newer = newer, back = back,
     }
 end
 
@@ -389,20 +475,61 @@ function update.download(t, info)
     end
     local files = update.fetchFiles(t, info.repo, info.ref, paths)
     t.status = "Pobrano"
-    return { info = info.remote, ref = info.ref, files = files }
+    return { info = info.remote, ref = info.ref, branch = info.branch, files = files, system = true }
+end
+
+--[[ Usuwa pliki systemu z poprzedniej instalacji (old - lista sciezek),
+     ktorych nie ma w nowej (keep - sciezka -> true), i katalogi, ktore po
+     nich zostaly puste. Tylko pliki systemu (update.wanted). ]]
+local function removeObsolete(base, old, keep)
+    if type(old) ~= "table" then return 0 end
+    local top = fs.combine(base, "")
+    local n = 0
+    for _, p in ipairs(old) do
+        if type(p) == "string" and not keep[p] and not p:find("%.%.") and update.wanted(p) then
+            local path = fs.combine(base, p)
+            if fs.exists(path) and not fs.isDir(path) and pcall(fs.delete, path) then
+                n = n + 1
+                local d = fs.getDir(path)
+                while d ~= "" and d ~= top and fs.isDir(d) and #fs.list(d) == 0 do
+                    if not pcall(fs.delete, d) then break end
+                    d = fs.getDir(d)
+                end
+            end
+        end
+    end
+    return n
+end
+
+local function saveState(base, pkg)
+    local paths = {}
+    for _, f in ipairs(pkg.files) do paths[#paths + 1] = f.path end
+    table.sort(paths)
+    local path = fs.combine(base, update.STATE)
+    local parent = fs.getDir(path)
+    if parent ~= "" and not fs.isDir(parent) then fs.makeDir(parent) end
+    local h = fs.open(path, "w")
+    if not h then return end
+    h.write(textutils.serialize({ branch = pkg.branch, ref = pkg.ref, version = pkg.info and pkg.info.version,
+        files = paths }))
+    h.close()
 end
 
 --[[ Zapisuje pobrane pliki (wymaga uprawnien do katalogu systemu - wolaj
      jako root). Plik .version na koncu: jest znakiem udanej instalacji.
-     onFile(i, n) - postep (opcjonalnie). Zwraca liczbe plikow albo nil i blad. ]]
+     Paczka systemu (pkg.system, z update.download): przed .version usuwa
+     pliki poprzedniej wersji, ktorych nie ma w nowej, i zapisuje stan
+     (update.installed). onFile(i, n) - postep (opcjonalnie). Zwraca liczbe
+     plikow albo nil i blad. ]]
 function update.install(pkg, dir, onFile)
     local base = "/" .. (dir or "")
     local list, version = {}, nil
     for _, f in ipairs(pkg.files) do
         if f.path == update.FILE then version = f else list[#list + 1] = f end
     end
-    list[#list + 1] = version
-    for i, f in ipairs(list) do
+    local old = pkg.system and update.installed(dir).files
+    local total = #list + (version and 1 or 0)
+    local function write(i, f)
         local path = fs.combine(base, f.path)
         local parent = fs.getDir(path)
         if parent ~= "" and not fs.isDir(parent) then fs.makeDir(parent) end
@@ -410,9 +537,24 @@ function update.install(pkg, dir, onFile)
         if not h then return nil, "/" .. path .. ": " .. tostring(err) end
         h.write(f.data)
         h.close()
-        if onFile then onFile(i, #list) end
+        if onFile then onFile(i, total) end
+        return true
     end
-    return #list
+    for i, f in ipairs(list) do
+        local ok, err = write(i, f)
+        if not ok then return nil, err end
+    end
+    if pkg.system then
+        local keep = {}
+        for _, f in ipairs(pkg.files) do keep[f.path] = true end
+        removeObsolete(base, old, keep)
+        saveState(base, pkg)
+    end
+    if version then
+        local ok, err = write(total, version)
+        if not ok then return nil, err end
+    end
+    return total
 end
 
 return update

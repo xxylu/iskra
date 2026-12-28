@@ -15,7 +15,8 @@
     System      - autostart, domyslny motyw, etykieta komputera (jako root)
     Aplikacje   - instalowanie z repozytorium i odinstalowywanie aplikacji
                   (lib/appman.lua; systemowych nie mozna odinstalowac)
-    Uaktualnienia - nowa wersja z GitHuba (lib/update.lua), instalacja jako root
+    Uaktualnienia - nowa wersja z GitHuba (lib/update.lua), instalacja jako root;
+                  kanal: wersje stabilne (galaz main) albo beta (galaz test)
     Uzytkownicy - konta w systemie (dodawanie, usuwanie, hasla - jako root)
     Wyglad      - motyw jasny / ciemny, zegar na pasku zadan, cienie
     Tapeta      - obrazek (podglad w pikselach), tryb wyswietlania, kolor tla
@@ -895,13 +896,15 @@ local function drawUpdates(y)
     elseif st == "uptodate" then
         line, col = "System jest aktualny", TH.ok
     elseif st == "available" or st == "downloading" then
-        line, col = "Dostępna jest nowa wersja", TH.accent
+        line, col = upd.check and upd.check.back and "Dostępna jest wersja stabilna" or "Dostępna jest nowa wersja",
+            TH.accent
     elseif st == "installed" then
         line, col = "Zainstalowano - uruchom ponownie", TH.accent
     end
     S:text(F, tx, y + 19, F:fit(line, R - tx), col)
-    local repo = updLib.source()
-    local sub = upd.at and ("Sprawdzono o " .. upd.at) or ("Źródło: github.com/" .. repo)
+    local repo, branch, channel, manual = updLib.source()
+    local where = "github.com/" .. repo .. (branch ~= updLib.CHANNELS.stable and (", gałąź " .. branch) or "")
+    local sub = upd.at and ("Sprawdzono o " .. upd.at) or ("Źródło: " .. where)
     S:text(F, tx, y + 30, F:fit(sub, R - tx), TH.sub)
     y = y + 46
     if upd.err then y = footer(y, upd.err, TH.danger) - 2 end
@@ -917,7 +920,7 @@ local function drawUpdates(y)
         y = y + RH
     elseif st == "available" or st == "downloading" then
         local info = upd.check.remote
-        y = header(y, "Nowa wersja")
+        y = header(y, upd.check.back and "Wersja stabilna" or (info.pre and "Nowa wersja beta" or "Nowa wersja"))
         -- punkty listy zmian (kazdy moze miec kilka linii)
         local tw = R - (L + 9) + 1
         local items, n = {}, 0
@@ -944,7 +947,7 @@ local function drawUpdates(y)
         local ry = y + listH
         sep(ry)
         if st == "available" then
-            actionRow("upd:install", ry, "Pobierz i zainstaluj")
+            actionRow("upd:install", ry, upd.check.back and "Pobierz i zainstaluj wersję stabilną" or "Pobierz i zainstaluj")
         else
             local t = upd.task
             local total, done = t and t.total or 0, t and t.count or 0
@@ -965,8 +968,35 @@ local function drawUpdates(y)
         actionRow("upd:reboot", y, "Uruchom ponownie teraz")
         y = y + RH
     end
-    return footer(y, "Nowe wersje pochodzą z repozytorium github.com/" .. repo .. ". Instalacja"
+    y = footer(y, "Nowe wersje pochodzą z repozytorium " .. where .. ". Instalacja"
         .. " wymaga hasła roota i nie zmienia kont, plików w katalogach domowych ani ustawień ekranu.")
+    y = y + 8
+
+    -- kanal: wersje stabilne albo beta (lib/update.lua)
+    y = header(y, "Kanał uaktualnień")
+    card(y, RH)
+    if manual then
+        local t = F:fit(branch .. " (ustawiona ręcznie)", max(30, floor((R - L) * 0.6)))
+        local bx = rightText(R, y, t, TH.sub)
+        label(y, "Gałąź", bx - L - 6)
+        return footer(y + RH, "Gałąź ustawiona poleceniem set iskra.update.branch ma pierwszeństwo przed kanałem."
+            .. " Aby wybierać kanał, usuń ją: set iskra.update.branch nil (jako root).")
+    end
+    local opts = { { id = "upd:chan:stable", label = "Stabilne" }, { id = "upd:chan:beta", label = "Beta" } }
+    local _, sw = kit:segWidths(opts)
+    local text = "Instaluj wersje"
+    if sw + F:width(text) + 12 <= R - L + 1 then
+        label(y, text, R - L - sw - 8)
+        segmented(y + 2, opts, "upd:chan:" .. channel)
+    else
+        local t = channel == "beta" and "Beta" or "Stabilne"
+        local w2 = F:width(t) + 26
+        label(y, text, R - L - w2 - 6)
+        popupButton("upd:chanmenu", R - w2 + 1, y + 2, w2, t)
+    end
+    return footer(y + RH, "Wersje beta mają nowe funkcje wcześniej niż wersje stabilne, ale mogą zawierać błędy."
+        .. " Pochodzą z gałęzi " .. updLib.CHANNELS.beta .. ". Do wersji stabilnych można wrócić w każdej chwili."
+        .. " Zmiana wymaga hasła roota.")
 end
 
 -- Lista kategorii (waskie okno, jak ekran glowny Ustawien w iOS).
@@ -1315,7 +1345,7 @@ function updStep()
         upd.at = os.date and os.date("%H:%M") or nil
         if t.ok then
             upd.check = t.result
-            upd.state = t.result.newer and "available" or "uptodate"
+            upd.state = (t.result.newer or t.result.back) and "available" or "uptodate"
         else
             upd.state, upd.err = "idle", t.err
         end
@@ -1379,6 +1409,29 @@ local function updInstall()
     updStep()
 end
 
+-- Kanal uaktualnien (stable / beta): zapis jako root, potem sprawdzenie.
+local function updChannel(ch)
+    if upd.task or ch == updLib.channel() then return end
+    local ok
+    if ch == "beta" then
+        ok = kit:confirm(appCtx, "Przełączyć na wersje beta?",
+            "Wersje beta mają nowe funkcje wcześniej, ale mogą zawierać błędy. Do wersji stabilnych"
+            .. " można wrócić w każdej chwili.", "Przełącz", "Anuluj")
+    else
+        ok = kit:confirm(appCtx, "Wrócić do wersji stabilnych?",
+            updLib.current().pre and "Po sprawdzeniu uaktualnień będzie można zainstalować najnowszą wersję"
+            .. " stabilną. Pliki, których w niej nie ma, zostaną usunięte." or "System będzie dostawał tylko"
+            .. " wersje stabilne.", "Przełącz", "Anuluj")
+    end
+    if not ok then return end
+    local done, res, err = asRoot("Zmiana kanału uaktualnień wymaga hasła roota.", updLib.setChannel, ch)
+    if not done then return end
+    if not res then return say(err or "Nie udało się zmienić kanału", "error") end
+    say(ch == "beta" and "Kanał uaktualnień: beta" or "Kanał uaktualnień: wersje stabilne")
+    upd.state, upd.check, upd.err, upd.at = "idle", nil, nil, nil
+    updCheck()
+end
+
 local function onClick(button, x, y)
     local z = hb:test(x, y)
     if not (z and z.id == "field") and focusField then setFocus(nil) end
@@ -1429,6 +1482,14 @@ local function onClick(button, x, y)
         updCheck()
     elseif id == "upd:install" then
         updInstall()
+    elseif id:sub(1, 9) == "upd:chan:" then
+        updChannel(id:sub(10))
+    elseif id == "upd:chanmenu" then
+        local cur = updLib.channel()
+        local c = kit:menu(appCtx, z.x, z.y + z.h + 2, {
+            { label = "Stabilne", checked = cur == "stable" }, { label = "Beta", checked = cur == "beta" },
+        })
+        if c then updChannel(c == 1 and "stable" or "beta") end
     elseif id == "upd:cancel" then
         if upd.task then
             upd.task:cancel()

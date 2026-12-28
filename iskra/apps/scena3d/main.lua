@@ -86,14 +86,26 @@ end
 -- =====================================================================
 -- Bufory obrazu
 -- =====================================================================
-local CW, CH, RS            -- rozmiar plotna okna i skala (duze okna: mniejsza rozdzielczosc)
+--[[ Scena jest renderowana w W x H pikseli, najwyzej BUDGET pikseli na
+     klatke: w wiekszym oknie w mniejszej rozdzielczosci (skala RS >= 1,
+     ulamkowa - obraz traci ostrosc stopniowo, bez skoku do 2x) i
+     rozciagana na cale okno (CW x CH). Nakladka (napisy, paski) jest
+     zawsze w rozdzielczosci okna, wiec nie rosnie razem z oknem. ]]
+local BUDGET = 100000
+local CW, CH, RS            -- rozmiar plotna okna i skala sceny
 local W, H, N, CX, CY, FOC  -- bufor renderowania
 local FB, ZB, ST = {}, {}, {}  -- kolor, glebokosc (1/z), znacznik cienia
 local STAMP = 0
 local DITH = {}
 local BAY = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 }
 local opt = { dither = true, wire = false, persp = true, help = false, paused = false }
-local REP = {}
+local SCALED = false        -- scena w innej rozdzielczosci niz okno
+local SX, SY = {}, {}       -- kolumna / wiersz sceny dla kolumny / wiersza okna (od 0)
+local COLREP = {}           -- COLREP[x] (od 1): kolor -> znak powtorzony tyle razy, ile kolumn okna ma kolumna sceny x
+-- bufor nakladki w rozdzielczosci okna: wiersz y (od 0) jest w nim tylko,
+-- gdy UROW[y] == USTAMP (rozwiniety ze sceny przed rysowaniem nakladki)
+local UB, UROW, USTAMP = {}, {}, 0
+local HB, HW, HH            -- bufor i rozmiar, na ktorym rysuje nakladka (UB albo FB)
 
 local function buildDither()
     for r = 1, 4 do
@@ -105,9 +117,20 @@ local function buildDither()
     end
 end
 
+local REPS = {}             -- REPS[n][kolor] = znak koloru n razy
+local function repsOf(n)
+    local t = REPS[n]
+    if not t then
+        t = {}
+        for c = 0, 255 do t[c] = char(c):rep(n) end
+        REPS[n] = t
+    end
+    return t
+end
+
 local function resize()
     CW, CH = term.getSize(true)
-    RS = max(1, ceil(sqrt(CW * CH / 64000)))
+    RS = max(1, sqrt(CW * CH / BUDGET))
     W, H = max(16, floor(CW / RS)), max(16, floor(CH / RS))
     N = W * H
     for i = 1, N do FB[i], ZB[i], ST[i] = 15, 0, 0 end
@@ -115,34 +138,76 @@ local function resize()
     CX, CY = W / 2, H / 2
     FOC = max(H * 1.05, W * 0.55)
     buildDither()
-    REP = {}
-    if RS > 1 then
-        for i = 0, 255 do REP[char(i)] = char(i):rep(RS) end
+    SCALED = W ~= CW or H ~= CH
+    UROW = {}
+    if SCALED then
+        for x = 0, CW - 1 do SX[x] = min(W - 1, floor(x * W / CW)) end
+        for y = 0, CH - 1 do SY[y] = min(H - 1, floor(y * H / CH)) end
+        local cnt = {}
+        for x = 0, W - 1 do cnt[x] = 0 end
+        for x = 0, CW - 1 do cnt[SX[x]] = cnt[SX[x]] + 1 end
+        COLREP = {}
+        for x = 0, W - 1 do COLREP[x + 1] = repsOf(cnt[x]) end
+        local n = CW * CH
+        for i = 1, n do UB[i] = 15 end
+        for i = n + 1, #UB do UB[i] = nil end
+        HB, HW, HH = UB, CW, CH
+    else
+        UB, SX, SY, COLREP = {}, {}, {}, {}
+        HB, HW, HH = FB, W, H
+    end
+end
+
+-- wiersz bufora buf (n pikseli od s) jako napis
+local function rowString(buf, s, n)
+    if n <= 4000 then return char(unpack(buf, s, s + n - 1)) end
+    local parts = {}
+    for a = s, s + n - 1, 4000 do parts[#parts + 1] = char(unpack(buf, a, min(a + 3999, s + n - 1))) end
+    return table.concat(parts)
+end
+
+-- wiersz sceny sy rozciagniety na szerokosc okna
+local TMP = {}
+local function sceneRow(sy)
+    local s = sy * W
+    for x = 1, W do
+        local v = FB[s + x]
+        TMP[x] = COLREP[x][v] or char(floor(v)):rep(#COLREP[x][0])
+    end
+    return table.concat(TMP, "", 1, W)
+end
+
+-- wiersze okna y0..y1 do bufora nakladki (rozwiniete ze sceny)
+local function need(y0, y1)
+    if not SCALED then return end
+    for y = max(0, y0), min(CH - 1, y1) do
+        if UROW[y] ~= USTAMP then
+            local s, d = SY[y] * W + 1, y * CW + 1
+            for x = 0, CW - 1 do UB[d + x] = FB[s + SX[x]] end
+            UROW[y] = USTAMP
+        end
     end
 end
 
 local OUT = {}
 local function present()
     local k = 0
-    for y = 0, H - 1 do
-        local s = y * W + 1
-        local line
-        if W <= 4000 then
-            line = char(unpack(FB, s, s + W - 1))
-        else
-            local parts = {}
-            for a = s, s + W - 1, 4000 do parts[#parts + 1] = char(unpack(FB, a, min(a + 3999, s + W - 1))) end
-            line = table.concat(parts)
-        end
-        if RS > 1 then
-            line = line:gsub(".", REP)
-            for _ = 1, RS do
-                k = k + 1
-                OUT[k] = line
-            end
-        else
+    if SCALED then
+        local lastY, last = -1, nil
+        for y = 0, CH - 1 do
             k = k + 1
-            OUT[k] = line
+            if UROW[y] == USTAMP then
+                OUT[k] = rowString(UB, y * CW + 1, CW)
+            else
+                local sy = SY[y]
+                if sy ~= lastY then last, lastY = sceneRow(sy), sy end
+                OUT[k] = last
+            end
+        end
+    else
+        for y = 0, H - 1 do
+            k = k + 1
+            OUT[k] = rowString(FB, y * W + 1, W)
         end
     end
     for i = k + 1, #OUT do OUT[i] = nil end
@@ -856,22 +921,28 @@ local function plot(x, y, c)
     if x >= 0 and x < W and y >= 0 and y < H then FB[y * W + x + 1] = c end
 end
 
+-- piksel nakladki (rozdzielczosc okna; wiersz musi byc w need)
+local function hplot(x, y, c)
+    if x >= 0 and x < HW and y >= 0 and y < HH then HB[y * HW + x + 1] = c end
+end
+
 local function text(x, y, s, col, shadow)
+    need(y, y + 10)
     for k = 1, #s do
         local pts = GL[s:byte(k)]
         if pts then
             local ox = x + (k - 1) * 6
             if shadow then
-                for p = 1, #pts, 2 do plot(ox + pts[p] + 1, y + pts[p + 1] + 1, shadow) end
+                for p = 1, #pts, 2 do hplot(ox + pts[p] + 1, y + pts[p + 1] + 1, shadow) end
             end
-            for p = 1, #pts, 2 do plot(ox + pts[p], y + pts[p + 1], col) end
+            for p = 1, #pts, 2 do hplot(ox + pts[p], y + pts[p + 1], col) end
         end
     end
 end
 
 -- Czcionka systemu (proporcjonalna, z polskimi literami) z lib/pui.lua;
--- rysuje wprost do FB (ten sam uklad co powierzchnia pui). Bez niej -
--- czcionka CC (text).
+-- rysuje wprost do bufora nakladki (ten sam uklad co powierzchnia pui).
+-- Bez niej - czcionka CC (text).
 local PF, SURF
 do
     local root = (iskra and iskra.root) or "/iskra"
@@ -888,8 +959,9 @@ local function ptext(x, y, s, col, bold, shadow)
         text(x, y, s, col, shadow)
         return x + #s * 6
     end
-    SURF.px, SURF.w, SURF.h = FB, W, H
-    SURF.cx1, SURF.cy1, SURF.cx2, SURF.cy2 = 0, 0, W - 1, H - 1
+    need(y, y + 10)
+    SURF.px, SURF.w, SURF.h = HB, HW, HH
+    SURF.cx1, SURF.cy1, SURF.cx2, SURF.cy2 = 0, 0, HW - 1, HH - 1
     if shadow then SURF:text(PF, x + 1, y + 1, s, shadow, bold) end
     return SURF:text(PF, x, y, s, col, bold)
 end
@@ -902,25 +974,27 @@ end
 
 -- prostokat z zaokraglonymi rogami (1 piksel)
 local function pill(x0, y0, x1, y1, col)
-    for y = max(0, y0), min(H - 1, y1) do
+    need(y0, y1)
+    for y = max(0, y0), min(HH - 1, y1) do
         local edge = (y == y0 or y == y1)
-        for x = max(0, x0 + (edge and 1 or 0)), min(W - 1, x1 - (edge and 1 or 0)) do FB[y * W + x + 1] = col end
+        for x = max(0, x0 + (edge and 1 or 0)), min(HW - 1, x1 - (edge and 1 or 0)) do HB[y * HW + x + 1] = col end
     end
 end
 
 -- "Szyba": przyciemnia prostokat o k odcieni (piksele z ramp), reszta -> czern.
 local function glass(x0, y0, x1, y1, k)
-    for y = max(0, y0), min(H - 1, y1) do
-        local row = y * W + 1
-        for x = max(0, x0), min(W - 1, x1) do
+    need(y0, y1)
+    for y = max(0, y0), min(HH - 1, y1) do
+        local row = y * HW + 1
+        for x = max(0, x0), min(HW - 1, x1) do
             local i = row + x
-            local v = FB[i]
+            local v = HB[i]
             if v >= 16 then
                 local b = v - (v - 16) % NS
                 local s = v - b - k
-                FB[i] = s < 0 and b or b + s
+                HB[i] = s < 0 and b or b + s
             else
-                FB[i] = 15
+                HB[i] = 15
             end
         end
     end
@@ -1397,24 +1471,25 @@ local TAB_H = 15     -- wysokosc paska scen (u dolu)
 
 local function hud()
     local S = current
+    USTAMP = USTAMP + 1 -- nowa klatka: wiersze nakladki od nowa ze sceny
     -- gorny pasek: tytul i licznik klatek
-    glass(0, 0, W - 1, 12, 6)
+    glass(0, 0, HW - 1, 12, 6)
     ptext(6, 3, S.title, 0, true, 15)
-    local right = W >= 200 and ("%d kl/s   %d ms"):format(fps, frameMs) or ("%d kl/s"):format(fps)
-    ptext(W - pwidth(right) - 6, 3, right, 8, false, 15)
+    local right = HW >= 200 and ("%d kl/s   %d ms"):format(fps, frameMs) or ("%d kl/s"):format(fps)
+    ptext(HW - pwidth(right) - 6, 3, right, 8, false, 15)
     -- pasek scen (przyciski jak w systemie)
     TABS = {}
-    local y0 = H - TAB_H
-    glass(0, y0, W - 1, H - 1, 6)
+    local y0 = HH - TAB_H
+    glass(0, y0, HW - 1, HH - 1, 6)
     local full = 6
     for _, sc in ipairs(scenes) do full = full + pwidth(sc.name) + 16 end
     local x = 4
     for i, sc in ipairs(scenes) do
-        local label = full <= W and sc.name or tostring(i)
+        local label = full <= HW and sc.name or tostring(i)
         local wpx = pwidth(label) + 14
         local on = i == S.index
-        if on then pill(x, y0 + 2, x + wpx - 1, H - 3, 11) end
-        ptext(x + 7, y0 + 5, label, on and 0 or 8)
+        if on then pill(x, y0 + 2, x + wpx - 1, HH - 3, 11) end
+        ptext(x + 7, y0 + 5, label, on and 0 or 8, false, not on and 15 or nil)
         TABS[i] = { x, x + wpx - 1 }
         x = x + wpx + 2
     end
@@ -1422,9 +1497,9 @@ local function hud()
     local st = ("%d trójkątów"):format(stats.tris)
     if stats.points then st = ("%d punktów"):format(stats.points) end
     local stw = pwidth(st)
-    if H > 40 then ptext(W - stw - 6, 16, st, 8, false, 15) end
-    if S.info and H > 60 then
-        local room = W - 18 - stw
+    if HH > 40 then ptext(HW - stw - 6, 16, st, 8, false, 15) end
+    if S.info and HH > 60 then
+        local room = HW - 18 - stw
         if room > 40 then ptext(6, 16, pfit(S.info, room), 8, false, 15) end
     end
     if opt.help then
@@ -1446,15 +1521,15 @@ local function hud()
             dw = max(dw, pwidth(l[2]))
         end
         local wpx = kw + 12 + dw
-        local x0 = floor((W - wpx) / 2) - 8
-        local y1 = floor((H - #lines * 11) / 2) - 6
+        local x0 = floor((HW - wpx) / 2) - 8
+        local y1 = floor((HH - #lines * 11) / 2) - 6
         glass(x0, y1, x0 + wpx + 16, y1 + #lines * 11 + 10, 9)
         for i, l in ipairs(lines) do
             local yy = y1 + 7 + (i - 1) * 11
             ptext(x0 + 8 + kw - pwidth(l[1]), yy, l[1], 8, false, 15)
             ptext(x0 + 8 + kw + 12, yy, l[2], 0, false, 15)
         end
-    elseif H > 50 then
+    elseif HH > 50 then
         ptext(6, y0 - 11, "H - pomoc", 8, false, 15)
     end
 end
@@ -1518,9 +1593,9 @@ while true do
         end
         timer = os.startTimer(max(0.005, FRAME - frameMs / 1000))
     elseif ev == "mouse_click" then
-        local x, y = floor(b / RS), floor(c / RS)
+        local x, y = b, c -- pasek scen jest w rozdzielczosci okna (nakladka)
         local hit = false
-        if y >= H - TAB_H then
+        if y >= HH - TAB_H then
             for i, t in ipairs(TABS) do
                 if x >= t[1] and x <= t[2] then setScene(i) hit = true end
             end
