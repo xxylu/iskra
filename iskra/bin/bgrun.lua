@@ -18,6 +18,11 @@ if not path then
 end
 local sh = shell
 local name = fs.getName(path):gsub("%.lua$", "")
+-- linia z potokiem (system/shline.lua): nazwa zadania - pierwsze polecenie
+if name == "shline" and args[2] then
+    local okP, P = pcall(dofile, "/" .. fs.combine(iskra.root, "lib/pipeline.lua"))
+    if okP then name = P.label(P.decode(args[2])) end
+end
 local pid
 pid = iskra.kernel.spawn {
     name = name, term = term.current(),

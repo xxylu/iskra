@@ -560,16 +560,46 @@ local binDir
 local callerOpts
 local requireMakers = {}   -- uzytkownik -> cc.require.make z jego piaskownicy
 
+--[[ Podpowiedzi (Tab) argumentow polecen z iskra/bin: pliki i katalogi,
+     same katalogi albo nazwy programow (dalej - pliki). ]]
+function wm.binCompletion(completion)
+    local function files(sh, _, text) return fs.complete(text, sh.dir(), true, true) end
+    local function dirs(sh, _, text) return fs.complete(text, sh.dir(), false, true) end
+    local function progs(sh, i, text)
+        if i == 1 then return sh.completeProgram(text) end
+        return files(sh, i, text)
+    end
+    local kinds = {
+        [files] = "cat head tail grep wc sort uniq cut tee less more ls cp mv rm touch stat file du find tree "
+            .. "basename dirname realpath open code cpp",
+        [dirs] = "cd mkdir rmdir",
+        [progs] = "which man sudo bgrun",
+    }
+    for fn, names in pairs(kinds) do
+        for name in names:gmatch("%S+") do
+            completion[fs.combine(ROOT, "bin/" .. name .. ".lua")] = { fnComplete = fn }
+        end
+    end
+end
+
 --[[ Wlasny obiekt "shell" dla kazdego programu w oknie: zmiany sciezek,
      aliasow czy katalogu nie wplywaja na innych (wspolny shell dawalby
      uzytkownikowi furtke do procesow roota), a shell.run uruchamia
      polecenie w nowym shellu w piaskownicy wlasciciela procesu. ]]
 local function newShell(user, program)
     local dir = rootShell.dir()
-    local path = rootShell.path() .. ":" .. binDir
+    -- polecenia systemu (iskra/bin) przed programami CraftOS: ls, cp, mv,
+    -- rm, mkdir, cd... z opcjami jak w Linuksie (programy CraftOS list,
+    -- copy, move i delete zostaja pod tymi nazwami)
+    local base = rootShell.path()
+    local path = base:sub(1, 2) == ".:" and (".:" .. binDir .. base:sub(2)) or (binDir .. ":" .. base)
     local aliases = rootShell.aliases()
+    for a, prog in pairs { ls = "list", cp = "copy", mv = "move", rm = "delete" } do
+        if aliases[a] == prog then aliases[a] = nil end
+    end
     local completion = {}
     for k, v in pairs(rootShell.getCompletionInfo()) do completion[k] = v end
+    wm.binCompletion(completion)
     local sh = {}
     local function runShell(...)
         local G = kernel.envFor(user) or _G

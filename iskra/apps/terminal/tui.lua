@@ -54,7 +54,12 @@ if #args == 0 then
 end
 -- "polecenie &" uruchamia w tle (zamiana linii na "bgrun polecenie")
 local withJobs = dofile(fs.combine(iskra.root, "lib/jobs.lua"))
-os.run({ shell = parent, multishell = multishell, read = withJobs(read) }, "/rom/programs/shell.lua", table.unpack(args))
+if #args > 0 and withJobs.rewrite then
+    local line = table.concat(args, " ")
+    local cmd = withJobs.rewrite(line)
+    if cmd ~= line then args = { cmd } end
+end
+os.run(withJobs.env({ shell = parent, multishell = multishell }, read), "/rom/programs/shell.lua", table.unpack(args))
 
 if hold then
     term.setCursorBlink(false)

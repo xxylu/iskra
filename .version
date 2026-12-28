@@ -1,3 +1,7 @@
-1.0.10 Vanguard
+1.1.0 Vanguard
 
-Larp larp sahur
+Polecenia jak w Linuksie w terminalu: ls, cd, pwd, cat, less, head, tail, grep, find, tree, cp, mv, rm, mkdir, rmdir, touch, wc, sort, uniq, cut, tee, du, df, stat, file, echo, date, uname, uptime, which, man i inne, z opcjami jak w Linuksie (np. ls -la, rm -r, cp -r, mkdir -p, grep -rn). Lista poleceń: man, pomoc: man ls albo ls --help.
+
+Potoki i przekierowania: ls | grep lua, echo tekst > plik.txt, >> dopisuje do pliku, < czyta z pliku, 2> zapisuje błędy, 2>&1 łączy błędy z wyjściem, /dev/null. Polecenia można łączyć przez ;, && i ||, a w poleceniach używać ~, $HOME, $USER, $PWD i $? (kod wyjścia poprzedniego polecenia). Szczegóły: man sh.
+
+Tab podpowiada nazwy plików i katalogów także dla nowych poleceń. Programy CraftOS list, copy, move i delete działają jak dotąd pod tymi nazwami, a komunikaty terminala są po polsku.

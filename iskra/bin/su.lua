@@ -27,6 +27,6 @@ local ok, err = kernel.runAs(target, password, function()
     term.setTextColor(colors.white)
     local parent = setmetatable({ dir = function() return fs.combine(home, "") end }, { __index = shell })
     local withJobs = dofile(fs.combine(iskra.root, "lib/jobs.lua"))
-    os.run({ shell = parent, multishell = multishell, read = withJobs(read) }, "/rom/programs/shell.lua")
+    os.run(withJobs.env({ shell = parent, multishell = multishell }, read), "/rom/programs/shell.lua")
 end)
 if ok == nil then printError(err) end

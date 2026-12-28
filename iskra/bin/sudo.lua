@@ -14,15 +14,21 @@ if #args == 0 then
 end
 
 local kernel = iskra.kernel
+-- w potoku (lib/pipeline.lua): pytanie o haslo na ekranie, a polecenie
+-- dostaje to samo wejscie i wyjscie co sudo
+local pipe = __pipe
 local password
 if not kernel.sudoValid() then
+    local prev = pipe and pipe.tty and term.redirect(pipe.tty)
     term.setTextColor(colors.yellow)
-    write("[sudo] haslo roota: ")
+    if prev then term.write("[sudo] haslo roota: ") else write("[sudo] haslo roota: ") end
     term.setTextColor(colors.white)
-    password = read("*")
+    password = ((pipe and pipe.read) or read)("*")
+    if prev then term.redirect(prev) end
 end
 
 local ok, res = kernel.sudo(password, function()
+    if pipe and pipe.exec then return pipe.exec(args) == true end
     return shell.run(table.unpack(args))
 end)
 if ok == nil then

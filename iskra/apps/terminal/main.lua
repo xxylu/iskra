@@ -341,7 +341,15 @@ local parent = setmetatable({
     dir = function() return fs.combine(home, "") end,
 }, { __index = shell })
 local withJobs = dofile(fs.combine(iskra.root, "lib/jobs.lua"))
-local jobRead = withJobs(read)
+local shellEnv = withJobs.env and withJobs.env({ shell = parent, multishell = multishell }, read)
+    or { shell = parent, multishell = multishell, read = withJobs(read) }
+local jobRead = shellEnv.read
+-- polecenie z argumentow (np. okno Uruchom): potoki i przekierowania tez
+if #args > 0 and withJobs.rewrite then
+    local line = table.concat(args, " ")
+    local cmd = withJobs.rewrite(line)
+    if cmd ~= line then args = { cmd } end
+end
 local function shellRead(...)
     -- program graficzny skonczyl sie bez powrotu do trybu tekstowego
     if childMode ~= 0 then
@@ -362,7 +370,8 @@ local co = coroutine.create(function()
         print("NexiOS " .. iskra.version .. " - uzytkownik " .. kernel.whoami())
         term.setTextColor(colors.white)
     end
-    os.run({ shell = parent, multishell = multishell, read = shellRead }, "/rom/programs/shell.lua", table.unpack(args))
+    shellEnv.read = shellRead
+    os.run(shellEnv, "/rom/programs/shell.lua", table.unpack(args))
 end)
 local childTerm = T
 local filter = nil

@@ -1,0 +1,2 @@
+-- NexiOS - true: nic nie robi i konczy sie sukcesem (np. w petlach i warunkach)
+--   true
