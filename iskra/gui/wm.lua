@@ -1080,6 +1080,21 @@ function api.restoreDisplay(cfg)
     PAL.displayChanged("resize")
     return true
 end
+--[[ Odswiezanie okna CraftOS-PC: ile razy na sekunde emulator pokazuje
+     obraz (config "clockSpeed", domyslnie 20; wspolne dla calego emulatora
+     i zapamietywane przez niego). nil bez API config (CC w Minecrafcie).
+     Zakres 10-120 - przy 0 CraftOS-PC dzieli przez zero. ]]
+function api.refreshRate()
+    if type(config) ~= "table" or type(config.get) ~= "function" then return nil end
+    local ok, v = pcall(config.get, "clockSpeed")
+    return ok and tonumber(v) or nil
+end
+function api.setRefreshRate(hz)
+    hz = tonumber(hz)
+    if not hz or type(config) ~= "table" or type(config.set) ~= "function" then return false end
+    hz = math.max(10, math.min(120, math.floor(hz)))
+    return (pcall(config.set, "clockSpeed", hz)) and api.refreshRate() == hz
+end
 api.launch = ms.launch
 
 -- Uzytkownik i jego katalogi.
@@ -1853,7 +1868,8 @@ function PAL.frameCells(win)
     K.sig = K.tok .. "@" .. K.x0 .. "," .. K.y0 .. ":" .. tostring(K.fillL) .. tostring(K.fillR)
     local CH = PAL.ch
     local maxY = H - bar.h
-    local function put(x, y, over)
+    -- own: w komorce jest tez tresc okna (dolne rogi okna graficznego)
+    local function put(x, y, over, own)
         if x < 1 or x > W or y < 1 or y > maxY then return end
         local row = CH[y]
         if not row then
@@ -1861,9 +1877,16 @@ function PAL.frameCells(win)
             CH[y] = row
         end
         local l = over and row[x]
-        if not l then row[x] = K
-        elseif l.ow then row[x] = { l, K }
-        else l[#l + 1] = K end
+        if not l then
+            row[x] = K
+            return
+        elseif l.ow then
+            l = { l, K }
+            row[x] = l
+        else
+            l[#l + 1] = K
+        end
+        if own then l.content = K end
     end
     for x = win.x, x2 - 1 do put(x, win.y) end
     if win.maximized then return end
@@ -1874,8 +1897,9 @@ function PAL.frameCells(win)
     for x = win.x, x2 - 1 do put(x, yb) end
     put(x1, win.y, true)
     put(x2, win.y, true)
-    put(x1, yb, true)
-    put(x2, yb, true)
+    local g = isGraphical(win)
+    put(x1, yb, true, g)
+    put(x2, yb, true, g)
     if K.shadow then
         for y = win.y, yb + 1 do
             put(x1 - 1, y, true)

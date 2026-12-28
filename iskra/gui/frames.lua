@@ -401,7 +401,9 @@ end
 
 -- Nowa wartosc piksela ekranu u pod pikselem (i, j) okna z ramka K (po
 -- pikselu: brzegi, rogi, cien, wnetrze dolnych rogow okna tekstowego).
-local function pixelAt(K, i, j, u, lut, blend, rgb)
+-- own - piksel tresci okna K w tym miejscu (wnetrze rogu okna graficznego
+-- nad inna ramka), inaczej nil: wnetrze zostaje takie, jak pod spodem.
+local function pixelAt(K, i, j, u, lut, blend, rgb, own)
     local v, cov = sample(K, i, j)
     local m = v and v >= MIX and mixes[v - MIX]
     if cov == 16 then
@@ -411,6 +413,8 @@ local function pixelAt(K, i, j, u, lut, blend, rgb)
         u = shade(K, i, j, u, blend)
         if cov > 0 then u = blend(u, m and mixHex(m) or rgb[v] or 0, cov / 16) end
         return u
+    elseif own then
+        return own
     elseif j >= K.oh - FH then
         -- wnetrze dolnego rogu okna tekstowego (rog lezy na tym, co pod oknem)
         if K.fillL and i < FW then return K.fillL end
@@ -566,14 +570,24 @@ function F.composite(out, y, xs, layers, lut, blend, key)
             for r = 1, FH do runRow(l, py + r - 1 - l.y0, a, b, out[r], acc[r], lut, blend, rgb) end
             i = e + 1
         else
-            -- kilka warstw (rog albo cien nad inna ramka): po pikselu, od dolu
+            -- kilka warstw (rog albo cien nad inna ramka): po pikselu, od dolu.
+            -- l.content - warstwa okna graficznego, ktorego tresc jest w tej
+            -- komorce (dolny rog): piksele plotna sa juz w out (wpisane przed
+            -- ramkami), wiec wnetrze rogu bierze je sprzed ramek pod spodem -
+            -- inaczej przykrylby je np. pasek tytulu okna nizej
             local sa, sz = (x - 1) * FW + 1, x * FW
+            local own = l.content
             for r = 1, FH do
                 local line = out[r]
                 local px = { byte(line, sa, sz) }
+                local base = own and { unpack(px, 1, FW) }
                 for _, K in ipairs(l) do
                     local j, i0 = py + r - 1 - K.y0, sa - 1 - K.x0
-                    for c = 1, FW do px[c] = pixelAt(K, i0 + c - 1, j, px[c], lut, blend, rgb) end
+                    if K == own then
+                        for c = 1, FW do px[c] = pixelAt(K, i0 + c - 1, j, px[c], lut, blend, rgb, base[c]) end
+                    else
+                        for c = 1, FW do px[c] = pixelAt(K, i0 + c - 1, j, px[c], lut, blend, rgb) end
+                    end
                 end
                 emit(acc[r], line, sa, sz, char(unpack(px, 1, FW)))
             end

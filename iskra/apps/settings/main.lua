@@ -19,8 +19,9 @@
     Uzytkownicy - konta w systemie (dodawanie, usuwanie, hasla - jako root)
     Wyglad      - motyw jasny / ciemny, zegar na pasku zadan, cienie
     Tapeta      - obrazek (podglad w pikselach), tryb wyswietlania, kolor tla
-    Ekran       - rozdzielczosc i skala pulpitu, monitory i kopia pulpitu
-                  na nich (gui.display / gui.setDisplay, gui/display.lua)
+    Ekran       - rozdzielczosc i skala pulpitu, odswiezanie okna CraftOS-PC
+                  (gui.refreshRate), monitory i kopia pulpitu na nich
+                  (gui.display / gui.setDisplay, gui/display.lua)
     Pulpit      - ktore aplikacje maja ikone na pulpicie, kosz, porzadkowanie
     Pliki       - domyslne aplikacje dla rozszerzen plikow
 
@@ -703,6 +704,9 @@ local function displayRows(y, info, d, target)
     return y + RH
 end
 
+-- czestotliwosci odswiezania do wyboru (Hz)
+local REFRESH = { 20, 30, 60 }
+
 local function drawDisplay(y)
     y = title(y, "Ekran")
     local info = gui.display and gui.display()
@@ -722,6 +726,37 @@ local function drawDisplay(y)
     y = footer(y + 3 * RH, "Zmiana rozdzielczości lub skali może wpłynąć na wyświetlany obraz: wszystko"
         .. " będzie większe i mniej ostre, a okna mogą zmienić rozmiar. Po zmianie masz 15 s na potwierdzenie.")
     y = y + 8
+
+    -- odswiezanie okna CraftOS-PC (config clockSpeed)
+    local hz = gui.refreshRate and gui.refreshRate()
+    if hz then
+        y = header(y, "Okno CraftOS-PC")
+        card(y, RH)
+        local opts, known = {}, false
+        for _, v in ipairs(REFRESH) do
+            if v == hz then known = true end
+            if not known and v > hz then
+                opts[#opts + 1] = { id = "disp:hz:" .. hz, label = hz .. " Hz" }
+                known = true
+            end
+            opts[#opts + 1] = { id = "disp:hz:" .. v, label = v .. " Hz" }
+        end
+        if not known then opts[#opts + 1] = { id = "disp:hz:" .. hz, label = hz .. " Hz" } end
+        local _, sw = kit:segWidths(opts)
+        local text = "Odświeżanie ekranu"
+        if sw + F:width(text) + 12 <= R - L + 1 then
+            label(y, text, R - L - sw - 8)
+            segmented(y + 2, opts, "disp:hz:" .. hz)
+        else
+            local t = hz .. " Hz"
+            local w2 = F:width(t) + 26
+            label(y, text, R - L - w2 - 6)
+            popupButton("disp:hzmenu", R - w2 + 1, y + 2, w2, t)
+        end
+        y = footer(y + RH, "Ile razy na sekundę CraftOS-PC pokazuje obraz. Przy 60 Hz okna i kursor poruszają"
+            .. " się płynniej, ale emulator bardziej obciąża procesor. Ustawienie dotyczy całego CraftOS-PC.")
+        y = y + 8
+    end
 
     y = header(y, "Monitory")
     if #info.monitors == 0 then
@@ -1205,11 +1240,28 @@ local function changeDisplay(target, key, value, info)
     end
 end
 
+local function setRefresh(hz)
+    if not hz or hz == gui.refreshRate() then return end
+    if gui.setRefreshRate(hz) then
+        say("Odświeżanie ekranu: " .. hz .. " Hz")
+    else
+        say("Nie udało się zmienić odświeżania ekranu", "error")
+    end
+end
+
 local function displayClick(id, z)
     local info = gui.display and gui.display()
     if not info then return end
     local kind, rest = id:match("^disp:(%a+):?(.*)$")
-    if kind == "add" then
+    if kind == "hz" then
+        return setRefresh(tonumber(rest))
+    elseif kind == "hzmenu" then
+        local cur, items = gui.refreshRate(), {}
+        for i, v in ipairs(REFRESH) do items[i] = { label = v .. " Hz", checked = v == cur } end
+        local c = kit:menu(appCtx, z.x, z.y + z.h + 2, items)
+        if c then setRefresh(REFRESH[c]) end
+        return
+    elseif kind == "add" then
         if not periphemu then return end
         local n = 0
         while peripheral.isPresent("monitor_" .. n) do n = n + 1 end

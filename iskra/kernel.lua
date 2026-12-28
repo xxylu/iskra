@@ -405,6 +405,20 @@ local function mainLoop()
             os.queueEvent("iskra_yield")
         end
         route(table.pack(os.pullEventRaw()))
+        -- Zdarzenia, ktore juz czekaja w kolejce CraftOS (np. seria ruchow
+        -- myszy przy przeciaganiu okna), tez rozdziel przed przerysowaniem:
+        -- jedna klatka na cala serie zamiast klatki na kazdy ruch (inaczej
+        -- przy szybkim ruchu klatki sie spoznialy i obraz sie zacinal).
+        -- Znacznik trafia na koniec kolejki - konczy serie.
+        if running then
+            os.queueEvent("iskra_drain")
+            while true do
+                local ev = table.pack(os.pullEventRaw())
+                if ev[1] == "iskra_drain" then break end
+                route(ev)
+                if not running then break end
+            end
+        end
     end
 end
 
